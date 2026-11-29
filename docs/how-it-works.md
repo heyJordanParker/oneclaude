@@ -16,15 +16,15 @@ The pool can run on another machine, and every machine whose `ANTHROPIC_BASE_URL
 
 ## Which account a conversation gets
 
-A new conversation goes to the account with the most weekly quota left per hour until its week resets. An account with 40% left and a day to go comes before one with 60% left and five days to go, because quota left at a reset is lost. An account oneclaude has no reading for yet counts as a full week left over a full week.
+New conversations share the accounts in proportion to the weekly quota each has left per hour until its week resets, as Envoy's weighted least request balancer shares requests: each goes to the account with the fewest agents for its share. An account with 40% left and a day to go gets more agents than one with 60% left and five days to go, because quota left at a reset is lost, and no account takes every agent, so no account hits Anthropic's limits while others sit idle. An account oneclaude has no reading for yet counts as a full week left over a full week.
 
 An account that used its whole week, or that Anthropic turned away, gets no new conversations until it refills.
 
-An account that used 95% of its week or more is nearly empty, and oneclaude drains it: new conversations go to the most used one until its week is spent, then to the next, one at a time. Its last few percent cost the other accounts little, and an account at 100% is where a reset gives back a whole week, where several accounts at 97% would each waste 97% of theirs. Two things stop a drain. While every account with room is nearly empty, they share new conversations by quota left per hour, so the pool keeps every account's agents. And an account whose week ends within 6 hours with quota left goes first, because that quota is lost at its reset.
+An account that used 95% of its week or more and holds a reset gets as big a share as the account with the most quota left per hour. It reaches 100% within hours, where its reset gives back a whole week instead of a few percent, while the other accounts keep their agents. While every account is that full, they share evenly.
 
 ## Resets
 
-Anthropic gives a Claude plan a limit reset from time to time, which refills a week at once and keeps the reset day. oneclaude reads which reset each account holds with its usage, from the same `/api/oauth/usage` Claude Code's `/limit-reset` reads, and offers **Reset** on a nearly empty account that holds one that refills its week. Reset spends it through Anthropic's `reset_rate_limits`, as `/limit-reset` does, then reads the account's usage at once.
+Anthropic gives a Claude plan a limit reset from time to time, which refills a week at once and keeps the reset day. oneclaude reads which reset each account holds with its usage, from the same `/api/oauth/usage` Claude Code's `/limit-reset` reads, and shows **Reset**, with how many it holds, on every account that holds one that refills its week, whether or not Anthropic lets it be used yet. Reset spends it through Anthropic's `reset_rate_limits`, as `/limit-reset` does, then reads the account's usage at once.
 
 oneclaude reads an account whose week is spent every 5 minutes, as it takes no requests that would show its usage. When a reading shows the week back near 0, from Reset, `/limit-reset` or claude.ai, oneclaude logs `jarvis's week was reset: it had used 100%.`, clears the proxy's blocks on the account, which the proxy set until the week's own reset, and new conversations go to it again.
 

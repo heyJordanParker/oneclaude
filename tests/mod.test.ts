@@ -378,7 +378,7 @@ test('Sign in copies the login page\'s link where the computer has no browser to
   expect(tested.calls.filter((call) => call.call === 'ui.copy').map((call) => (call.args[0] as { readonly text: string }).text)).toEqual([signedIn('/oauth')])
 })
 
-test('a nearly empty account Anthropic offers a reset shows Reset, which asks first, then spends it with oneclaude\'s key', async () => {
+test('every account with a banked reset shows Reset, whatever its usage, which asks first, then spends it with oneclaude\'s key', async () => {
   const offer = { grant: 'full-reset-2611', label: 'One full limit reset (November 2026)', left: 1, expires: '2026-12-10T22:00:00Z' }
   const offered = { ...status, accounts: status.accounts.map((account) => (account.name === 'turing' ? { ...account, used: 0.97, reset: offer } : account.name === 'lamport' ? { ...account, reset: offer, used: 0.4, empty: false } : account)) }
   const asked: { url: string; key?: string; body?: string }[] = []
@@ -393,7 +393,7 @@ test('a nearly empty account Anthropic offers a reset shows Reset, which asks fi
   await tested.type('/accounts')
   const pane = (await tested.shown.view.lines()).join('\n')
   expect(pane).toContain(`1 reset until ${momentOf(offer.expires, now)}  [ Reset ]`)
-  expect(pane.match(/\[ Reset \]/g)).toHaveLength(1)
+  expect(pane.match(/\[ Reset \]/g)).toHaveLength(2)
   await tested.shown.view.press('reset-turing')
   expect((await tested.shown.view.lines()).join('\n')).toContain('Use One full limit reset (November 2026) on turing?')
   expect(asked).toEqual([])

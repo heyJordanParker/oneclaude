@@ -70,6 +70,10 @@ func TestResetFromEndpointOffersTheGrantThatRefillsTheWeek(t *testing.T) {
 	if !ok || r != want {
 		t.Fatalf("reset = %+v %v, want %+v", r, ok, want)
 	}
+	unusable := fmt.Sprintf(`{"cedar_ember":{"eligible":true,"at_limit":false,"grants":[%s,%s]}}`, fmt.Sprintf(weeklyGrant, 1, false), fableGrant)
+	if r, ok := ResetFromEndpoint([]byte(unusable)); !ok || r != want {
+		t.Fatalf("reset = %+v %v, want %+v: a banked reset shows while Anthropic won't let it be used yet", r, ok, want)
+	}
 	spent := fmt.Sprintf(`{"cedar_ember":{"eligible":true,"grants":[%s,%s],"next_grant_id":"launch-2610-fable"}}`, fmt.Sprintf(weeklyGrant, 0, false), fableGrant)
 	if r, ok := ResetFromEndpoint([]byte(spent)); ok {
 		t.Fatalf("reset = %+v, want none: the weekly reset is spent and a Fable reset leaves the week as it is", r)

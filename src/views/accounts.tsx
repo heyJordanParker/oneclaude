@@ -5,7 +5,7 @@ import { poolBar } from '../components/pool-bar.js'
 import { Facts, factText, type Fact } from '../components/pool-line.js'
 import { calendarOf, WeeklyResets } from '../components/weekly-resets.js'
 import type { OneclaudeState, UsageView } from '../state.js'
-import { ACCOUNTS, ago, agentsOf, BAR_WIDTH, blocksOf, claudeKey, clockOf, codexKey, DASHBOARD, evenOf, FAMILIES, momentOf, NEARLY_EMPTY, openPanel, paceOf, percent, plural, POOL, PROBLEMS, reset, retry, rowKey, SIGN_IN, until, warningOf, type Account, type Blocks, type Codex, type LogEntry, type Shown, type Status } from '../status.js'
+import { ACCOUNTS, ago, agentsOf, BAR_WIDTH, blocksOf, claudeKey, clockOf, codexKey, DASHBOARD, evenOf, FAMILIES, momentOf, openPanel, paceOf, percent, plural, POOL, PROBLEMS, reset, retry, rowKey, SIGN_IN, until, warningOf, type Account, type Blocks, type Codex, type LogEntry, type Shown, type Status } from '../status.js'
 import { BREAKDOWNS, dailyChart, GUTTER, optimizePrompt, PERIODS, readUsage, UNITS, usageLayout, type TableLine, type UsageTable } from '../usage.js'
 
 const COMBINED = 'Combined usage'
@@ -28,7 +28,7 @@ export async function showUsage(mod: Mod<OneclaudeState>, change: Partial<UsageV
 // how full it is, then what needs the person on it. A Sidebar too narrow for
 // every row on one line puts each row's facts but the first on a second line,
 // under the bar.
-type Row = { readonly key?: string; readonly name: string; readonly shown?: Shown; readonly facts: readonly Fact[]; readonly color?: string; readonly trouble?: JSX.Element }
+type Row = { readonly key?: string; readonly name: string; readonly shown?: Shown; readonly facts: readonly Fact[]; readonly color?: string; readonly trouble?: JSX.Element; readonly reset?: JSX.Element }
 
 const LOG_SHOWN = 10
 
@@ -87,7 +87,8 @@ function ResetsSection({ accounts, now, width, columns }: { readonly accounts: r
 
 // RowView draws a row's name in a column as wide as the longest name, and
 // beside it the bar and its facts, then its trouble on a line of its own, or
-// for a row with no bar its facts and its trouble on one line.
+// for a row with no bar its facts and its trouble on one line, and last its
+// banked reset.
 function RowView({ row, width, isNarrow }: { readonly row: Row; readonly width: number; readonly isNarrow: boolean }): JSX.Element {
   return (
     <Box key={row.key} gap={GAP}>
@@ -98,6 +99,10 @@ function RowView({ row, width, isNarrow }: { readonly row: Row; readonly width: 
 }
 
 function rowBody(row: Row, isNarrow: boolean): JSX.Element[] {
+  return [...rowLines(row, isNarrow), ...(row.reset === undefined ? [] : [row.reset])]
+}
+
+function rowLines(row: Row, isNarrow: boolean): JSX.Element[] {
   if (row.shown === undefined) {
     return [
       <Box gap={GAP}>
@@ -146,9 +151,9 @@ function claudeRow(mod: Mod<OneclaudeState>, account: Account, blocks: Blocks, n
   const last = blocksOf(account, blocks, now).map((block) => block.until).sort().at(-1)
   const trouble = account.signs_out_at !== undefined ? <TroubleView text={`signs out at ${momentOf(account.signs_out_at, now)}`}>{signIn}</TroubleView>
     : last !== undefined ? <TroubleView text={`blocked until ${momentOf(last, now)}`}><RetryButton mod={mod} account={account} /></TroubleView>
-    : account.reset !== undefined && account.used >= NEARLY_EMPTY ? <ResetView mod={mod} account={account} now={now} />
     : undefined
-  if (!account.known) return { key, name: account.name, facts: ['not read yet'], trouble }
+  const reset = account.reset === undefined ? undefined : <ResetView mod={mod} account={account} now={now} />
+  if (!account.known) return { key, name: account.name, facts: ['not read yet'], trouble, reset }
   const agents = FAMILIES.filter((family) => (account.agents[family] ?? 0) > 0).map((family) => `${account.agents[family]} ${family}`)
   return {
     key,
@@ -162,6 +167,7 @@ function claudeRow(mod: Mod<OneclaudeState>, account: Account, blocks: Blocks, n
       ...(account.projected ? ['refilled since its last reading'] : []),
     ],
     trouble,
+    reset,
   }
 }
 
@@ -182,9 +188,9 @@ function RetryButton({ mod, account }: { readonly mod: Mod<OneclaudeState>; read
   return <Button key={`retry-${account.name}`} dimColor onPress={press} label="Retry" />
 }
 
-// ResetView offers the reset Anthropic holds for a nearly empty account, and
-// asks first, in its own place, because a reset refills a whole week and
-// Anthropic gives few.
+// ResetView shows the resets Anthropic banks for an account, and asks first,
+// in its own place, because a reset refills a whole week and Anthropic gives
+// few.
 function ResetView({ mod, account, now }: { readonly mod: Mod<OneclaudeState>; readonly account: Account; readonly now: string }): JSX.Element {
   const offer = account.reset!
   const keep = (): void => {

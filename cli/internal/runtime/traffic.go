@@ -149,11 +149,12 @@ func (p *Plugin) candidates(ids []string, family model.Family, now time.Time) []
 		weekly     model.Weekly
 		known      bool
 		loginFails bool
+		reset      bool
 	}
 	snaps := make([]snap, len(ids))
 	for i, id := range ids {
 		if a, ok := p.accounts[id]; ok {
-			snaps[i] = snap{plan: a.Plan, weekly: a.weekly, known: a.known, loginFails: a.loginFails()}
+			snaps[i] = snap{plan: a.Plan, weekly: a.weekly, known: a.known, loginFails: a.loginFails(), reset: a.reset.Grant != ""}
 		}
 	}
 	p.mu.Unlock()
@@ -164,6 +165,7 @@ func (p *Plugin) candidates(ids []string, family model.Family, now time.Time) []
 			Weekly:     snaps[i].weekly,
 			Known:      snaps[i].known,
 			LoginFails: snaps[i].loginFails,
+			Reset:      snaps[i].reset,
 			Agents:     active[id][family],
 			Limit:      p.book.Limit(s, snaps[i].plan, family),
 		}

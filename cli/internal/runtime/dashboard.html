@@ -977,7 +977,7 @@ function accountState(row) {
 
 // accountActions is the one button that fixes the account's trouble, Sign in
 // for a login Anthropic rejects or the proxy can't renew and Retry for any
-// other, Reset for a nearly empty account Anthropic offers a reset, then
+// other, Reset with its count on an account Anthropic banks resets for, then
 // Disable or Enable.
 function accountActions(row) {
   const key = rowKey(row)
@@ -985,16 +985,16 @@ function accountActions(row) {
   const trouble = accountState(row)?.[0]
   const buttons = []
   if (trouble === 'Signed out' || trouble === 'Signs out') buttons.push(panelLink('Sign in', '/oauth', 'button'))
-  if (row.account?.reset && row.account.used >= NEARLY_EMPTY && row.file?.auth_index && state.key) {
+  if (row.account?.reset && row.file?.auth_index && state.key) {
     buttons.push(h('button', {
       class: 'button',
       type: 'button',
-      title: `${row.account.reset.label}, ${row.account.reset.left} left`,
+      title: `${row.account.reset.label}, until ${new Date(row.account.reset.expires).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`,
       'data-focus': `reset-${key}`,
       'data-busy': pending === 'reset',
       disabled: Boolean(pending),
       onclick: () => reset(row),
-    }, pending === 'reset' ? 'Resetting' : 'Reset'))
+    }, pending === 'reset' ? 'Resetting' : `Reset (${row.account.reset.left})`))
   }
   if ((trouble === 'Refused' || trouble === 'Unavailable') && row.file?.auth_index && state.key) {
     buttons.push(h('button', {

@@ -45,7 +45,7 @@ func TestBestNeverRefusesWhenEveryAccountIsFull(t *testing.T) {
 
 func TestBestIgnoresLimitsWhenOff(t *testing.T) {
 	soon := account("soon", 0.6, 20*time.Hour, 40)
-	late := account("late", 0.4, 5*24*time.Hour, 0)
+	late := account("late", 0.4, 5*24*time.Hour, 40)
 	if got, _ := Best([]Candidate{soon, late}, now, false); got.ID != "soon" {
 		t.Fatalf("got %s, want soon with limits off", got.ID)
 	}
@@ -77,41 +77,61 @@ func TestAnAccountWhoseLoginFailsGoesLastAndFillsNoPool(t *testing.T) {
 	}
 }
 
-func TestTheFullestNearlyEmptyAccountTakesNewConversationsUntilItsWeekIsSpent(t *testing.T) {
-	behind := account("behind", 0.4, 2*24*time.Hour, 0)
-	nearly := account("nearly", 0.96, 5*24*time.Hour, 0)
-	fullest := account("fullest", 0.98, 4*24*time.Hour, 0)
-	if got, _ := Best([]Candidate{behind, nearly, fullest}, now, true); got.ID != "fullest" {
-		t.Fatalf("got %s, want fullest: it reaches 100%% first, where a reset gives back its whole week", got.ID)
+// place sends n new conversations through Best, one at a time, as their
+// agents start, and counts where each went.
+func place(cands []Candidate, n int) map[string]int {
+	placed := map[string]int{}
+	for range n {
+		got, _ := Best(cands, now, false)
+		placed[got.ID]++
+		for i := range cands {
+			if cands[i].ID == got.ID {
+				cands[i].Agents++
+			}
+		}
 	}
-	spent := account("fullest", 1, 4*24*time.Hour, 0)
-	if got, _ := Best([]Candidate{behind, nearly, spent}, now, true); got.ID != "nearly" {
-		t.Fatalf("got %s, want nearly once fullest is spent", got.ID)
-	}
-	atLimit := account("fullest", 0.98, 4*24*time.Hour, 19)
-	if got, _ := Best([]Candidate{behind, nearly, atLimit}, now, true); got.ID != "nearly" {
-		t.Fatalf("got %s, want nearly while fullest is at its agent limit", got.ID)
+	return placed
+}
+
+func banked(c Candidate) Candidate {
+	c.Reset = true
+	return c
+}
+
+func TestNewAgentsSplitByWhatEachAccountCanSpendSoNoneTakesThemAll(t *testing.T) {
+	placed := place([]Candidate{
+		account("fresh", 0, 4*24*time.Hour, 0),
+		account("idle", 0, 6*24*time.Hour, 0),
+		account("spent", 1, 2*24*time.Hour, 0),
+	}, 10)
+	if placed["fresh"] != 6 || placed["idle"] != 4 || placed["spent"] != 0 {
+		t.Fatalf("placed %v, want fresh 6 and idle 4: a week left over 4 days spends faster than one over 6, and a spent week takes none", placed)
 	}
 }
 
-func TestNearlyEmptyAccountsShareByScoreWhenEveryAccountWithRoomIsNearlyEmpty(t *testing.T) {
-	fullest := account("fullest", 0.99, 24*time.Hour, 0)
-	soon := account("soon", 0.95, 2*time.Hour, 0)
-	full := account("full", 0.3, 3*24*time.Hour, 19)
-	if got, _ := Best([]Candidate{fullest, soon, full}, now, true); got.ID != "soon" {
-		t.Fatalf("got %s, want soon: with every account with room nearly empty, they share by quota left per hour", got.ID)
+func TestANearlyEmptyAccountWithAResetTakesATopShareUntilItsWeekIsSpent(t *testing.T) {
+	placed := place([]Candidate{
+		banked(account("drained", 0.98, 5*24*time.Hour, 0)),
+		account("high", 0.86, 2*24*time.Hour, 0),
+		account("idle", 0, 4*24*time.Hour, 0),
+		account("unbanked", 0.97, 5*24*time.Hour, 0),
+	}, 30)
+	if gap := placed["drained"] - placed["idle"]; gap < -1 || gap > 1 || placed["drained"] < 10 {
+		t.Fatalf("placed %v, want drained to share as the top account does: its reset gives back a whole week once it reaches 100%%", placed)
+	}
+	if placed["unbanked"] > 1 || placed["high"] > 5 {
+		t.Fatalf("placed %v, want unbanked and high to take a share by what they can spend", placed)
 	}
 }
 
-func TestAnAccountWhoseWeekEndsWithinHoursWithQuotaLeftGoesBeforeADrain(t *testing.T) {
-	nearly := account("nearly", 0.97, 5*24*time.Hour, 0)
-	ending := account("ending", 0.5, 3*time.Hour, 0)
-	if got, _ := Best([]Candidate{nearly, ending}, now, true); got.ID != "ending" {
-		t.Fatalf("got %s, want ending: its half week is lost at its reset in 3 hours", got.ID)
-	}
-	later := account("ending", 0.5, 7*time.Hour, 0)
-	if got, _ := Best([]Candidate{nearly, later}, now, true); got.ID != "nearly" {
-		t.Fatalf("got %s, want nearly while the other account's week has more than 6 hours to go", got.ID)
+func TestNearlyEmptyAccountsWithResetsShareEvenlyWhenEveryAccountIsNearlyEmpty(t *testing.T) {
+	placed := place([]Candidate{
+		banked(account("a", 0.99, 24*time.Hour, 0)),
+		banked(account("b", 0.95, 5*24*time.Hour, 0)),
+		banked(account("c", 0.97, 3*24*time.Hour, 0)),
+	}, 9)
+	if placed["a"] != 3 || placed["b"] != 3 || placed["c"] != 3 {
+		t.Fatalf("placed %v, want 3 each: the pool keeps every account's agents", placed)
 	}
 }
 

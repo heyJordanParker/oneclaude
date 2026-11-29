@@ -11,18 +11,15 @@ import (
 // nearly empty.
 const NearlyEmpty = 0.95
 
-// endsSoon is how close to its reset an account's quota counts as about to
-// be lost: draining a nearly empty account takes a few hours, and quota left
-// at a reset is gone.
-const endsSoon = 6 * time.Hour
-
 // Candidate is one account the proxy offers for a request. LoginFails is
-// whether Anthropic turns its login away, signed out or refused.
+// whether Anthropic turns its login away, signed out or refused, and Reset
+// whether it holds a reset that refills its week.
 type Candidate struct {
 	ID         string
 	Weekly     model.Weekly
 	Known      bool
 	LoginFails bool
+	Reset      bool
 	Agents     int
 	Limit      int
 }
@@ -61,24 +58,40 @@ func Score(c Candidate, now time.Time) float64 {
 	return (1 - w.Used) / hours
 }
 
-// Best returns the candidate with room that goes first, or the
-// highest-scoring one overall when none has room. A primary agent is never
-// refused. A nearly empty account with room goes first while an account
-// with room is not nearly empty, else the highest score.
+// Best returns the candidate with room a new conversation goes to, or the
+// highest-scoring one overall when none has room, so a primary agent is never
+// refused. As Envoy's weighted least request balancer does, it picks the
+// fewest agents per weight, so agents split in proportion to what each
+// account can spend and no account takes them all.
 func Best(cands []Candidate, now time.Time, limitsOn bool) (Candidate, bool) {
 	var room []Candidate
+	top := 0.0
 	for _, c := range cands {
 		if c.Room(limitsOn, now) {
 			room = append(room, c)
+			top = math.Max(top, Score(c, now))
 		}
 	}
 	if len(room) == 0 {
 		return highest(cands, now)
 	}
-	if drain, ok := draining(room, now); ok {
-		return drain, true
+	best, load := room[0], math.Inf(1)
+	for _, c := range room {
+		if l := float64(c.Agents+1) / weight(c, top, now); l < load {
+			best, load = c, l
+		}
 	}
-	return highest(room, now)
+	return best, true
+}
+
+// weight is an account's Score, except that a nearly empty account holding a
+// reset weighs as much as the top account, so it takes a top share of new
+// agents and reaches 100%, where its reset gives back a whole week.
+func weight(c Candidate, top float64, now time.Time) float64 {
+	if w, _ := c.Weekly.Now(now); c.Reset && c.Known && w.Used >= NearlyEmpty {
+		return top
+	}
+	return Score(c, now)
 }
 
 func highest(cands []Candidate, now time.Time) (Candidate, bool) {
@@ -90,43 +103,6 @@ func highest(cands []Candidate, now time.Time) (Candidate, bool) {
 		}
 	}
 	return best, found
-}
-
-// draining is the nearly empty account that takes new conversations until
-// its week is spent: the most used one, and of those the soonest reset, so
-// one account at a time reaches 100%, where a reset gives back its whole
-// week. Its few percent cost the other accounts little, so it drains only
-// while some account with room is not nearly empty, and none whose week ends
-// within endsSoon with quota left, which goes first, as that quota is lost
-// at its reset. While every account is nearly empty, they share by score, so
-// the pool keeps every account's agents.
-func draining(room []Candidate, now time.Time) (Candidate, bool) {
-	var drain Candidate
-	found, others := false, false
-	for _, c := range room {
-		w, _ := c.Weekly.Now(now)
-		if !c.Known || w.Used < NearlyEmpty {
-			if c.Known && !w.ResetsAt.IsZero() && w.ResetsAt.Sub(now) <= endsSoon {
-				return Candidate{}, false
-			}
-			others = true
-			continue
-		}
-		if !found || fuller(w, drain, now) {
-			drain, found = c, true
-		}
-	}
-	return drain, found && others
-}
-
-// fuller reports whether the week w is further along than drain's: more of
-// it used, or as much used and a sooner reset.
-func fuller(w model.Weekly, drain Candidate, now time.Time) bool {
-	d, _ := drain.Weekly.Now(now)
-	if w.Used != d.Used {
-		return w.Used > d.Used
-	}
-	return w.ResetsAt.Before(d.ResetsAt)
 }
 
 // AllFull reports whether there is a candidate whose login works, and none

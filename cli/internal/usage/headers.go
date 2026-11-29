@@ -122,10 +122,11 @@ type Reset struct {
 	Expires time.Time `json:"expires"`
 }
 
-// ResetFromEndpoint reads the reset /api/oauth/usage?cedar_ember=1 offers,
-// the one Claude Code's /limit-reset spends: the grant that refills the
-// all-models weekly limit and can be used now, Anthropic's next grant when it
-// does, else the one that expires first.
+// ResetFromEndpoint reads the reset /api/oauth/usage?cedar_ember=1 banks,
+// the one Claude Code's /limit-reset spends: a grant with resets left that
+// refills the all-models weekly limit, whether or not Anthropic lets it be
+// used now, Anthropic's next grant when it is one, else the one that expires
+// first.
 func ResetFromEndpoint(body []byte) (Reset, bool) {
 	var p struct {
 		CedarEmber *struct {
@@ -137,8 +138,6 @@ func ResetFromEndpoint(body []byte) (Reset, bool) {
 				ResetsLeft int      `json:"resets_left"`
 				EndsAt     string   `json:"ends_at"`
 				Clears     []string `json:"clears"`
-				Paused     bool     `json:"paused"`
-				UsableNow  bool     `json:"usable_now"`
 			} `json:"grants"`
 		} `json:"cedar_ember"`
 	}
@@ -148,7 +147,7 @@ func ResetFromEndpoint(body []byte) (Reset, bool) {
 	var offer Reset
 	found := false
 	for _, g := range p.CedarEmber.Grants {
-		if g.ID == "" || g.ResetsLeft < 1 || g.Paused || !g.UsableNow || !slices.Contains(g.Clears, "seven_day") {
+		if g.ID == "" || g.ResetsLeft < 1 || !slices.Contains(g.Clears, "seven_day") {
 			continue
 		}
 		r := Reset{Grant: g.ID, Label: strings.TrimSpace(g.Label), Left: g.ResetsLeft}
