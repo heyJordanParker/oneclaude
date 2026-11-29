@@ -20,6 +20,14 @@ A new conversation goes to the account with the most weekly quota left per hour 
 
 An account that used its whole week, or that Anthropic turned away, gets no new conversations until it refills.
 
+An account that used 95% of its week or more is nearly empty, and oneclaude drains it: new conversations go to the most used one until its week is spent, then to the next, one at a time. Its last few percent cost the other accounts little, and an account at 100% is where a reset gives back a whole week, where several accounts at 97% would each waste 97% of theirs. Two things stop a drain. While every account with room is nearly empty, they share new conversations by quota left per hour, so the pool keeps every account's agents. And an account whose week ends within 6 hours with quota left goes first, because that quota is lost at its reset.
+
+## Resets
+
+Anthropic gives a Claude plan a limit reset from time to time, which refills a week at once and keeps the reset day. oneclaude reads which reset each account holds with its usage, from the same `/api/oauth/usage` Claude Code's `/limit-reset` reads, and offers **Reset** on a nearly empty account that holds one that refills its week. Reset spends it through Anthropic's `reset_rate_limits`, as `/limit-reset` does, then reads the account's usage at once.
+
+oneclaude reads an account whose week is spent every 5 minutes, as it takes no requests that would show its usage. When a reading shows the week back near 0, from Reset, `/limit-reset` or claude.ai, oneclaude logs `jarvis's week was reset: it had used 100%.`, clears the proxy's blocks on the account, which the proxy set until the week's own reset, and new conversations go to it again.
+
 ## Why a conversation stays on its account
 
 Claude Code caches each conversation's prompt on Anthropic's side, and the cache belongs to one account. So once a conversation starts on an account, every later request of that conversation goes to the same account, and its cache keeps hitting.

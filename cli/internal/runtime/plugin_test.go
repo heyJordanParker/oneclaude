@@ -2035,3 +2035,131 @@ func TestSigningTheCopyInGivesThePoolALoginOfItsOwnThatNoLongerFollows(t *testin
 		t.Fatalf("the pool's own login of ada = %s after Claude Code refreshed, saved %v, want it left as [Sign in] wrote it", after, proxy.savedNames())
 	}
 }
+
+// resettableAnthropic answers ada's usage readings with her week as used and
+// the weekly reset Anthropic offers while offered, and spends it at a claim,
+// which sets her week back to 0. It keeps each claim's address and body, and
+// the auth index of each account whose blocks the plugin cleared.
+type resettableAnthropic struct {
+	mu      sync.Mutex
+	used    float64
+	offered bool
+	reads   int
+	claims  []HostHTTPRequest
+	cleared []string
+}
+
+func (r *resettableAnthropic) call(method string, payload []byte) ([]byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch method {
+	case MethodHostAuthList:
+		return okEnvelope(HostAuthListResponse{Files: []HostAuthFileEntry{{ID: "claude-ada@x.json", AuthIndex: "a1", Type: "claude", Email: "ada@x"}}})
+	case MethodHostAuthGet:
+		return okEnvelope(HostAuthGetResponse{AuthIndex: "a1", JSON: json.RawMessage(`{"access_token":"t","organization_uuid":"org-1"}`)})
+	case MethodHostRoutingResetCooldown:
+		var req HostRoutingResetCooldownRequest
+		_ = json.Unmarshal(payload, &req)
+		r.cleared = append(r.cleared, req.AuthIndex)
+	case MethodHostHTTPDo:
+		var req HostHTTPRequest
+		_ = json.Unmarshal(payload, &req)
+		if req.Method == http.MethodPost {
+			r.claims = append(r.claims, req)
+			r.used, r.offered = 0, false
+			return okEnvelope(HostHTTPResponse{StatusCode: http.StatusOK, Body: []byte(`{"result":"reset","reason":null,"reset":true,"resets_left":0}`)})
+		}
+		r.reads++
+		grants := `[]`
+		if r.offered {
+			grants = `[{"id":"full-reset-2611","label":"One full limit reset (November 2026)","resets_left":1,"ends_at":"2026-12-10T22:00:00+00:00","clears":["seven_day"],"usable_now":true}]`
+		}
+		body := fmt.Sprintf(`{"seven_day":{"utilization":%g,"resets_at":%q},"cedar_ember":{"eligible":true,"grants":%s,"next_grant_id":"full-reset-2611"}}`, r.used*100, testNow.Add(3*24*time.Hour).Format(time.RFC3339), grants)
+		return okEnvelope(HostHTTPResponse{StatusCode: http.StatusOK, Body: []byte(body)})
+	}
+	return okEnvelope(emptyResult)
+}
+
+func newResettablePlugin(t *testing.T, anthropic *resettableAnthropic) *Plugin {
+	t.Helper()
+	p := New(Options{Name: "oneclaude", NoPoller: true, Host: anthropic.call, Now: func() time.Time { return testNow }})
+	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + t.TempDir())})
+	p.Call(MethodPluginRegister, cfg)
+	t.Cleanup(p.Shutdown)
+	if err := p.list(); err != nil {
+		t.Fatal(err)
+	}
+	p.mu.Lock()
+	p.accounts["claude-ada@x.json"].Plan = "default_claude_max_20x"
+	p.accounts["claude-ada@x.json"].PlanAt = testNow
+	p.mu.Unlock()
+	call[ManagementRegistrationResponse](t, p, MethodManagementRegister, ManagementRegistrationRequest{BasePath: "/v0/management", ResourceBasePath: "/v0/resource/plugins/oneclaude"})
+	return p
+}
+
+func TestASpentAccountIsReadEveryFiveMinutesSoAResetShowsAndClearsItsBlocks(t *testing.T) {
+	anthropic := &resettableAnthropic{used: 1}
+	p := newResettablePlugin(t, anthropic)
+	p.refreshOne(testNow)
+	if st := p.Status(); !st.Accounts[0].Empty {
+		t.Fatalf("ada = %+v, want her week spent", st.Accounts[0])
+	}
+	anthropic.mu.Lock()
+	anthropic.used = 0
+	anthropic.mu.Unlock()
+	p.refreshOne(testNow.Add(spentPoll))
+	if st := p.Status(); !st.Accounts[0].Empty || anthropic.reads != 1 {
+		t.Fatalf("ada = %+v after %d reads, want no reading before 5 minutes passed", st.Accounts[0], anthropic.reads)
+	}
+	p.refreshOne(testNow.Add(spentPoll + time.Second))
+	st := p.Status()
+	if st.Accounts[0].Empty || st.Accounts[0].Used != 0 {
+		t.Fatalf("ada = %+v, want her week back at 0 once 5 minutes passed", st.Accounts[0])
+	}
+	if texts := logTexts(st); !slices.Contains(texts, "ada's week was reset: it had used 100%.") || !slices.Equal(anthropic.cleared, []string{"a1"}) {
+		t.Fatalf("log = %q, cleared = %v, want the reset logged and ada's blocks cleared", texts, anthropic.cleared)
+	}
+	p.refreshOne(testNow.Add(spentPoll + 10*time.Minute))
+	if anthropic.reads != 2 {
+		t.Fatalf("reads = %d, want an account with quota left read only every poll interval", anthropic.reads)
+	}
+}
+
+func TestResetSpendsTheResetAnthropicOffersAndShowsTheWeekBackAtZero(t *testing.T) {
+	anthropic := &resettableAnthropic{used: 1, offered: true}
+	p := newResettablePlugin(t, anthropic)
+	p.refreshOne(testNow)
+	want := usageReset("full-reset-2611", "One full limit reset (November 2026)", 1, time.Date(2026, 12, 10, 22, 0, 0, 0, time.UTC))
+	if got := p.Status().Accounts[0].Reset; got == nil || *got != want {
+		t.Fatalf("ada's reset = %+v, want %+v", got, want)
+	}
+	reset := func() ManagementResponse {
+		return call[ManagementResponse](t, p, MethodManagementHandle, ManagementRequest{Method: "POST", Path: "/v0/management/plugins/oneclaude/reset", Body: []byte(`{"auth_index":"a1"}`)})
+	}
+	if got := reset(); got.StatusCode != http.StatusOK {
+		t.Fatalf("reset = %d %s, want 200", got.StatusCode, got.Body)
+	}
+	if len(anthropic.claims) != 1 {
+		t.Fatalf("claims = %+v, want one", anthropic.claims)
+	}
+	claim := anthropic.claims[0]
+	var body struct{ Program, GrantID, RequestID string }
+	_ = json.Unmarshal(bytes.ReplaceAll(claim.Body, []byte("_id"), []byte("ID")), &body)
+	if claim.URL != "https://api.anthropic.com/api/organizations/org-1/reset_rate_limits" || body.Program != "cedar_ember" || body.GrantID != "full-reset-2611" || body.RequestID == "" || claim.Headers.Get("User-Agent") != claudeCodeAgent {
+		t.Fatalf("claim = %s %s %v, want ada's organization, the offered grant and a request id, as Claude Code's /limit-reset sends", claim.URL, claim.Body, claim.Headers)
+	}
+	st := p.Status()
+	if st.Accounts[0].Empty || st.Accounts[0].Used != 0 || st.Accounts[0].Reset != nil {
+		t.Fatalf("ada = %+v, want her week back at 0 and no reset left", st.Accounts[0])
+	}
+	if texts := logTexts(st); !slices.Equal(texts[len(texts)-2:], []string{"oneclaude used a reset on ada on request: One full limit reset (November 2026).", "ada's week was reset: it had used 100%."}) {
+		t.Fatalf("log = %q", texts)
+	}
+	if got := reset(); got.StatusCode != http.StatusConflict || !strings.Contains(string(got.Body), "offers no reset for ada") || len(anthropic.claims) != 1 {
+		t.Fatalf("a second reset = %d %s, want 409 with nothing spent", got.StatusCode, got.Body)
+	}
+}
+
+func usageReset(grant, label string, left int, expires time.Time) usage.Reset {
+	return usage.Reset{Grant: grant, Label: label, Left: left, Expires: expires}
+}

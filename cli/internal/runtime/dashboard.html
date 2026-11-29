@@ -502,7 +502,7 @@ const PANEL = '/management.html'
 const MANAGEMENT = '/v8/management'
 const PLUGIN_MANAGEMENT = '/v0/management/plugins/oneclaude'
 const RESOURCE = new URL('.', location.href).pathname
-const OBFUSCATED = 'enc::v1::'
+const OBFUSCATED = 'enc::v2::'
 const FAMILIES = ['opus', 'sonnet', 'haiku', 'fable']
 const HOUR = 3600e3
 const WEEK = 7 * 24 * HOUR
@@ -578,13 +578,17 @@ function applyTheme() {
   document.documentElement.dataset.theme = panelTheme()
 }
 
-function storageMask(bytes) {
-  const key = new TextEncoder().encode(`cli-proxy-api-webui::secure-storage|${location.host}|${navigator.userAgent}`)
+// The panel keeps its login under enc::v2::, masked with its address, and
+// deletes one under the enc::v1:: of panels before it, which also masked with
+// the browser's name.
+function storageMask(bytes, version) {
+  const key = new TextEncoder().encode(`cli-proxy-api-webui::secure-storage|${location.host}${version === 'v1' ? `|${navigator.userAgent}` : ''}`)
   return bytes.map((byte, index) => byte ^ key[index % key.length])
 }
 
-function reveal(payload) {
-  return new TextDecoder().decode(storageMask(Uint8Array.from(atob(payload), (char) => char.charCodeAt(0))))
+function reveal(raw) {
+  const version = raw.slice(5, 7)
+  return new TextDecoder().decode(storageMask(Uint8Array.from(atob(raw.slice(OBFUSCATED.length)), (char) => char.charCodeAt(0)), version))
 }
 
 function proxyBase(input) {
@@ -597,13 +601,28 @@ function panelKey() {
   try {
     const raw = localStorage.getItem('cli-proxy-auth')
     if (!raw) return null
-    const saved = JSON.parse(raw.startsWith(OBFUSCATED) ? reveal(raw.slice(OBFUSCATED.length)) : raw)?.state
+    const saved = JSON.parse(/^enc::v[12]::/.test(raw) ? reveal(raw) : raw)?.state
     if (!saved?.managementKey) return null
     if (saved.apiBase && proxyBase(saved.apiBase) !== location.origin) return null
     return saved.managementKey
   } catch {
     return null
   }
+}
+
+// signInFromLink saves the management key a oneclaude button opened this page
+// with where the panel keeps it with Remember password ticked, and opens the
+// panel page the link names, so the panel asks for no key. It reports whether
+// the link carried one.
+function signInFromLink() {
+  const link = new URLSearchParams(location.hash.slice(1))
+  const key = link.get('key')
+  if (!key) return false
+  const saved = JSON.stringify({ state: { apiBase: location.origin, managementKey: key, rememberPassword: true, serverVersion: null, serverBuildDate: null }, version: 0 })
+  localStorage.setItem('cli-proxy-auth', OBFUSCATED + btoa(String.fromCharCode(...storageMask(new TextEncoder().encode(saved), 'v2'))))
+  localStorage.setItem('isLoggedIn', 'true')
+  location.replace(`${PANEL}#${link.get('page') || '/'}`)
+  return true
 }
 
 function readKey() {
@@ -958,13 +977,25 @@ function accountState(row) {
 
 // accountActions is the one button that fixes the account's trouble, Sign in
 // for a login Anthropic rejects or the proxy can't renew and Retry for any
-// other, then Disable or Enable.
+// other, Reset for a nearly empty account Anthropic offers a reset, then
+// Disable or Enable.
 function accountActions(row) {
   const key = rowKey(row)
   const pending = state.pending[key]
   const trouble = accountState(row)?.[0]
   const buttons = []
   if (trouble === 'Signed out' || trouble === 'Signs out') buttons.push(panelLink('Sign in', '/oauth', 'button'))
+  if (row.account?.reset && row.account.used >= NEARLY_EMPTY && row.file?.auth_index && state.key) {
+    buttons.push(h('button', {
+      class: 'button',
+      type: 'button',
+      title: `${row.account.reset.label}, ${row.account.reset.left} left`,
+      'data-focus': `reset-${key}`,
+      'data-busy': pending === 'reset',
+      disabled: Boolean(pending),
+      onclick: () => reset(row),
+    }, pending === 'reset' ? 'Resetting' : 'Reset'))
+  }
   if ((trouble === 'Refused' || trouble === 'Unavailable') && row.file?.auth_index && state.key) {
     buttons.push(h('button', {
       class: 'button',
@@ -1472,6 +1503,25 @@ async function retry(row) {
   render()
 }
 
+// reset spends the reset Anthropic offers the account once the person
+// confirms, as each one refills a whole week and they are few.
+async function reset(row) {
+  const { name, reset: offer } = row.account
+  if (!confirm(`Use ${offer.label} on ${name}? It refills ${name}'s week now. ${offer.left} left.`)) return
+  const key = rowKey(row)
+  state.pending[key] = 'reset'
+  delete state.rowErrors[key]
+  render()
+  try {
+    await management('/reset', { method: 'POST', body: JSON.stringify({ auth_index: row.file.auth_index }) }, PLUGIN_MANAGEMENT)
+    await Promise.all([loadStatus(), loadProxy()])
+  } catch (error) {
+    state.rowErrors[key] = `Reset failed: ${error.message}`
+  }
+  delete state.pending[key]
+  render()
+}
+
 async function setDisabled(row, disabled) {
   const key = rowKey(row)
   state.pending[key] = 'toggle'
@@ -1490,26 +1540,28 @@ async function setDisabled(row, disabled) {
   render()
 }
 
-applyTheme()
-darkScheme.addEventListener('change', applyTheme)
-if (embedded) {
-  try {
-    new MutationObserver(applyTheme).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-  } catch {}
+if (!signInFromLink()) {
+  applyTheme()
+  darkScheme.addEventListener('change', applyTheme)
+  if (embedded) {
+    try {
+      new MutationObserver(applyTheme).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    } catch {}
+  }
+  addEventListener('storage', (event) => {
+    if (event.key === 'cli-proxy-theme') applyTheme()
+    if (event.key === 'cli-proxy-auth') void loadProxy()
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshAll()
+  })
+  render()
+  refreshAll()
+  every(15e3, loadStatus)
+  every(60e3, loadHistory)
+  every(60e3, loadUsage)
+  every(60e3, loadProxy)
 }
-addEventListener('storage', (event) => {
-  if (event.key === 'cli-proxy-theme') applyTheme()
-  if (event.key === 'cli-proxy-auth') void loadProxy()
-})
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) refreshAll()
-})
-render()
-refreshAll()
-every(15e3, loadStatus)
-every(60e3, loadHistory)
-every(60e3, loadUsage)
-every(60e3, loadProxy)
 </script>
 </body>
 </html>

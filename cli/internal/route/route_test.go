@@ -77,6 +77,44 @@ func TestAnAccountWhoseLoginFailsGoesLastAndFillsNoPool(t *testing.T) {
 	}
 }
 
+func TestTheFullestNearlyEmptyAccountTakesNewConversationsUntilItsWeekIsSpent(t *testing.T) {
+	behind := account("behind", 0.4, 2*24*time.Hour, 0)
+	nearly := account("nearly", 0.96, 5*24*time.Hour, 0)
+	fullest := account("fullest", 0.98, 4*24*time.Hour, 0)
+	if got, _ := Best([]Candidate{behind, nearly, fullest}, now, true); got.ID != "fullest" {
+		t.Fatalf("got %s, want fullest: it reaches 100%% first, where a reset gives back its whole week", got.ID)
+	}
+	spent := account("fullest", 1, 4*24*time.Hour, 0)
+	if got, _ := Best([]Candidate{behind, nearly, spent}, now, true); got.ID != "nearly" {
+		t.Fatalf("got %s, want nearly once fullest is spent", got.ID)
+	}
+	atLimit := account("fullest", 0.98, 4*24*time.Hour, 19)
+	if got, _ := Best([]Candidate{behind, nearly, atLimit}, now, true); got.ID != "nearly" {
+		t.Fatalf("got %s, want nearly while fullest is at its agent limit", got.ID)
+	}
+}
+
+func TestNearlyEmptyAccountsShareByScoreWhenEveryAccountWithRoomIsNearlyEmpty(t *testing.T) {
+	fullest := account("fullest", 0.99, 24*time.Hour, 0)
+	soon := account("soon", 0.95, 2*time.Hour, 0)
+	full := account("full", 0.3, 3*24*time.Hour, 19)
+	if got, _ := Best([]Candidate{fullest, soon, full}, now, true); got.ID != "soon" {
+		t.Fatalf("got %s, want soon: with every account with room nearly empty, they share by quota left per hour", got.ID)
+	}
+}
+
+func TestAnAccountWhoseWeekEndsWithinHoursWithQuotaLeftGoesBeforeADrain(t *testing.T) {
+	nearly := account("nearly", 0.97, 5*24*time.Hour, 0)
+	ending := account("ending", 0.5, 3*time.Hour, 0)
+	if got, _ := Best([]Candidate{nearly, ending}, now, true); got.ID != "ending" {
+		t.Fatalf("got %s, want ending: its half week is lost at its reset in 3 hours", got.ID)
+	}
+	later := account("ending", 0.5, 7*time.Hour, 0)
+	if got, _ := Best([]Candidate{nearly, later}, now, true); got.ID != "nearly" {
+		t.Fatalf("got %s, want nearly while the other account's week has more than 6 hours to go", got.ID)
+	}
+}
+
 func TestAWeekThatResetSinceItsReadingStartsOver(t *testing.T) {
 	stale := Candidate{ID: "stale", Known: true, Weekly: model.Weekly{Used: 1, ResetsAt: now.Add(-time.Hour)}, Limit: 19}
 	if !stale.Room(true, now) {

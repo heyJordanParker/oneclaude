@@ -5,14 +5,14 @@
     "": {
       "name": "oneclaude",
       "dependencies": {
-        "@cmodjs/core": "^8.9.0",
+        "@cmodjs/core": "^8.12.0",
       },
     },
   },
   "packages": {
     "@babel/runtime": ["@babel/runtime@7.29.10", "", {}, "sha512-NpugTzbKgGrNe45Ui32cN8vCFFMxVtP/9rtfwv0nP5FRDAjvYBxJcLVpYA9mr1jxP6cnIT7x9LUzuDTbWYYNRA=="],
 
-    "@cmodjs/core": ["@cmodjs/core@8.9.0", "", { "dependencies": { "bun-types": "^1.4.2", "json-schema-to-ts": "^3.1.1" } }, "sha512-mGCzEAfrn/vViAz8UBFuk1dBVvqhHyagCKwRIk7WdqqNJsM1TbJ8ZFRIVH+Oeyq0ThFGKdRXzPRosaJpzX3rQA=="],
+    "@cmodjs/core": ["@cmodjs/core@8.12.0", "", { "dependencies": { "bun-types": "^1.4.2", "json-schema-to-ts": "^3.1.1" } }, "sha512-atCcmMO2Pq2xaDPxhsR0UU1TPtX1jN2Y9v134uGtLQ4f79s4mhFeeESbLk3zZXOZStV85XpupHR5jjI/SOL7cA=="],
 
     "@types/node": ["@types/node@26.6.5", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-uMzsv9stDdofIZBx4UGh4Z9ZgXnGC9seRDscilBcTHAeOFk67MZg/k9bWVfO+bk4qZmG+l52hRnLwUiH2LnJTg=="],
 

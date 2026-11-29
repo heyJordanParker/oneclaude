@@ -186,12 +186,14 @@ func (h host) saveCredential(ctx context.Context, name string, file []byte) erro
 	return h.invokeCtx(ctx, MethodHostAuthSave, HostAuthSaveRequest{Name: name, JSON: file}, nil)
 }
 
-func (h host) get(ctx context.Context, url string, headers http.Header) (int, []byte, error) {
+// fetch sends one HTTP request through the proxy.
+func (h host) fetch(ctx context.Context, method, url string, headers http.Header, body []byte) (int, []byte, error) {
 	var resp HostHTTPResponse
 	err := h.invokeCtx(ctx, MethodHostHTTPDo, HostHTTPRequest{
-		Method:  http.MethodGet,
+		Method:  method,
 		URL:     url,
 		Headers: headers,
+		Body:    body,
 	}, &resp)
 	if err != nil {
 		return 0, nil, err

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,11 +18,22 @@ import (
 	"github.com/heyJordanParker/oneclaude/cli/internal/usage"
 )
 
+// usageURL asks for the reset offers beside the usage, as Claude Code's
+// /limit-reset does, and resetURL spends one. Anthropic offers resets only
+// to a recent Claude Code, which claudeCodeAgent names, as the proxy's own
+// requests name one fixed version.
 const (
-	profileURL    = "https://api.anthropic.com/api/oauth/profile"
-	usageURL      = "https://api.anthropic.com/api/oauth/usage"
-	codexUsageURL = "https://chatgpt.com/backend-api/wham/usage"
-	pollTick      = time.Minute
+	profileURL      = "https://api.anthropic.com/api/oauth/profile"
+	usageURL        = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1"
+	resetURL        = "https://api.anthropic.com/api/organizations/%s/reset_rate_limits"
+	resetProgram    = "cedar_ember"
+	claudeCodeAgent = "claude-cli/2.1.332 (external, cli)"
+	codexUsageURL   = "https://chatgpt.com/backend-api/wham/usage"
+	pollTick        = time.Minute
+	// spentPoll is how often the poll reads an account whose week is spent,
+	// which takes no requests, so only a reading shows when a reset gave its
+	// week back.
+	spentPoll = 5 * time.Minute
 	listEvery     = 10 * time.Minute
 	planEvery     = 24 * time.Hour
 	fetchTimeout  = 15 * time.Second
@@ -531,7 +543,7 @@ func anthropicHeaders(cred credential) http.Header {
 		"Authorization":  {"Bearer " + cred.AccessToken},
 		"Content-Type":   {"application/json"},
 		"Anthropic-Beta": {"oauth-2025-04-20"},
-		"User-Agent":     {"claude-cli/1.0.60 (external, cli)"},
+		"User-Agent":     {claudeCodeAgent},
 	}
 }
 
@@ -566,12 +578,15 @@ func usageReading(id, index string) reading {
 }
 
 // refreshOne makes at most one upstream call per tick: a Claude plan that is
-// missing or a day old, a weekly reading for a Claude account with no reply
-// within the poll interval, or else a Codex account's weekly reading. A
+// missing or a day old, else the most overdue weekly reading of a Claude
+// account, else a Codex account's weekly reading. A Claude account's reading
+// is due when none since the load said what reset Anthropic offers it, every
+// spentPoll while its week is spent, and every poll interval otherwise. A
 // reading that failed waits retryFailures.
 func (p *Plugin) refreshOne(now time.Time) {
 	s := p.settings()
 	var next *reading
+	var overdue time.Duration
 	p.mu.Lock()
 	for _, a := range p.accounts {
 		if a.AuthIndex == "" {
@@ -582,9 +597,20 @@ func (p *Plugin) refreshOne(now time.Time) {
 			next = &reading{id: a.ID, index: a.AuthIndex, url: profileURL, attempt: a.ID + "#plan", plan: true}
 			break
 		}
-		usageDue := !a.known || now.Sub(a.weekly.ObservedAt) > s.PollInterval
-		if r := usageReading(a.ID, a.AuthIndex); usageDue && now.Sub(p.failedAt[r.attempt]) >= retryFailures {
-			next = &r
+		r := usageReading(a.ID, a.AuthIndex)
+		if now.Sub(p.failedAt[r.attempt]) < retryFailures {
+			continue
+		}
+		every := s.PollInterval
+		if w, _ := a.weekly.Now(now); w.Spent() {
+			every = spentPoll
+		}
+		late := now.Sub(a.weekly.ObservedAt) - every
+		if !a.known || !a.resetRead {
+			late = time.Duration(math.MaxInt64)
+		}
+		if late > overdue {
+			next, overdue = &r, late
 		}
 	}
 	for id, c := range p.codex {
@@ -619,7 +645,7 @@ func (p *Plugin) read(r reading, now time.Time) {
 	if r.codex {
 		headers = codexHeaders(cred)
 	}
-	status, body, err := p.host.get(ctx, r.url, headers)
+	status, body, err := p.host.fetch(ctx, http.MethodGet, r.url, headers, nil)
 	if err != nil {
 		if !r.codex {
 			p.mu.Lock()
@@ -636,11 +662,17 @@ func (p *Plugin) read(r reading, now time.Time) {
 		failed()
 		return
 	}
+	if name, index, before, wasReset := p.took(r, body, now); wasReset {
+		p.weekReset(name, index, before)
+	}
+}
+
+// took keeps what a reading Anthropic or ChatGPT answered with 200 says, and
+// reports what the week stood at before it when it shows Anthropic reset the
+// account's week since.
+func (p *Plugin) took(r reading, body []byte, now time.Time) (name, index string, before float64, wasReset bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !r.codex {
-		p.answeredAt(now)
-	}
 	if r.codex {
 		if c := p.codex[r.id]; c != nil {
 			if w, ok := usage.WeeklyFromCodex(body, now); ok {
@@ -649,6 +681,7 @@ func (p *Plugin) read(r reading, now time.Time) {
 		}
 		return
 	}
+	p.answeredAt(now)
 	a := p.accounts[r.id]
 	if a == nil {
 		return
@@ -660,8 +693,24 @@ func (p *Plugin) read(r reading, now time.Time) {
 		}
 		return
 	}
+	a.reset, _ = usage.ResetFromEndpoint(body)
+	a.resetRead = true
 	if w, ok := usage.WeeklyFromEndpoint(body, now); ok {
-		a.weekly, a.known = w, true
+		before, wasReset = a.take(w, now)
 		p.dirty = true
 	}
+	return a.Name, a.AuthIndex, before, wasReset
+}
+
+// weekReset logs that Anthropic reset an account's week, and clears the
+// proxy's blocks on it, as the proxy blocks an account whose week is spent
+// until the week's own reset.
+func (p *Plugin) weekReset(name, authIndex string, before float64) {
+	p.note(levelInfo, "%s's week was reset: it had used %d%%.", name, int(math.Round(before*100)))
+	if authIndex != "" {
+		if err := p.unblock(authIndex); err != nil {
+			p.host.log("warn", "oneclaude could not clear the blocks of an account whose week was reset", map[string]any{"auth_index": authIndex, "error": err.Error()})
+		}
+	}
+	p.changed(true)
 }

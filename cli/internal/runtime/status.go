@@ -2,10 +2,14 @@ package runtime
 
 import (
 	"bytes"
+	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"path/filepath"
@@ -26,6 +30,7 @@ const (
 	resourceUsagePath     = "/usage.json"
 	routeStatus           = "/status"
 	routeRetry            = "/retry"
+	routeReset            = "/reset"
 	routeSession          = "/session"
 	historyWindow         = 7 * 24 * time.Hour
 	daysKept              = 90
@@ -231,7 +236,8 @@ type PoolStatus struct {
 // rejected its login (401), or the login the proxy couldn't renew ran out,
 // and Refused Anthropic's reason when it refused it (403), each until it
 // answers again. SignsOutAt is when a login the proxy couldn't renew runs
-// out. ThrottledAt is the last throttle within the hour.
+// out. ThrottledAt is the last throttle within the hour. Reset is the limit
+// reset Anthropic offers the account that refills its week.
 type AccountStatus struct {
 	Name        string               `json:"name"`
 	AuthIndex   string               `json:"auth_index,omitempty"`
@@ -246,6 +252,7 @@ type AccountStatus struct {
 	SignsOutAt  *time.Time           `json:"signs_out_at,omitempty"`
 	Refused     string               `json:"refused,omitempty"`
 	ThrottledAt *time.Time           `json:"throttled_at,omitempty"`
+	Reset       *usage.Reset         `json:"reset,omitempty"`
 	Agents      map[model.Family]int `json:"agents"`
 	Limits      map[model.Family]int `json:"limits"`
 }
@@ -472,7 +479,7 @@ func (p *Plugin) Status() Status {
 		row := CodexStatus{Name: c.Name, Known: c.known}
 		if c.known {
 			w, projected := c.weekly.Now(now)
-			row.Used, row.Projected, row.Empty = w.Used, projected, w.Rejected || w.Used >= 1
+			row.Used, row.Projected, row.Empty = w.Used, projected, w.Spent()
 			if !w.ResetsAt.IsZero() {
 				resets := w.ResetsAt
 				row.ResetsAt = &resets
@@ -500,6 +507,9 @@ func (p *Plugin) Status() Status {
 		if throttled := a.throttled; now.Sub(throttled) < time.Hour {
 			row.ThrottledAt = &throttled
 		}
+		if reset := a.reset; reset.Grant != "" {
+			row.Reset = &reset
+		}
 		for _, f := range model.Families {
 			row.Limits[f] = p.book.Limit(s, a.Plan, f)
 			if n := active[a.ID][f]; n > 0 {
@@ -511,7 +521,7 @@ func (p *Plugin) Status() Status {
 			w, projected := a.weekly.Now(now)
 			observed := a.weekly.ObservedAt
 			row.Used, row.ObservedAt, row.Projected = w.Used, &observed, projected
-			row.Empty = w.Rejected || w.Used >= 1
+			row.Empty = w.Spent()
 			used += w.Used
 			even += w.Elapsed(now)
 			st.Pool.Known++
@@ -770,6 +780,7 @@ func (p *Plugin) managementRegister(payload []byte) ([]byte, error) {
 		Routes: []ManagementRoute{
 			{Method: http.MethodGet, Path: mgmt + "/plugins/" + p.opts.Name + routeStatus, Description: "The pool's usage, pace, accounts and the last 24 hours of its log as JSON."},
 			{Method: http.MethodPost, Path: mgmt + "/plugins/" + p.opts.Name + routeRetry, Description: "Clears every block the proxy holds on the account {auth_index}, asks Anthropic about it once, and logs it."},
+			{Method: http.MethodPost, Path: mgmt + "/plugins/" + p.opts.Name + routeReset, Description: "Spends the limit reset Anthropic offers the account {auth_index}, which refills its week, and logs it."},
 			{Method: http.MethodPost, Path: mgmt + "/plugins/" + p.opts.Name + routeSession, Description: "Keeps a Claude Code session's record from the oneclaude mod: {session, project, agents, filters}."},
 		},
 		Resources: []ResourceRoute{
@@ -818,6 +829,8 @@ func (p *Plugin) managementHandle(payload []byte) ([]byte, error) {
 		return okEnvelope(jsonResponse(http.StatusOK, p.Usage(req.Query.Get("period"), req.Query.Get("by"), req.Query.Get("units"))))
 	case req.Path == mgmt+"/plugins/"+p.opts.Name+routeRetry && req.Method == http.MethodPost:
 		return okEnvelope(p.retryRoute(req.Body))
+	case req.Path == mgmt+"/plugins/"+p.opts.Name+routeReset && req.Method == http.MethodPost:
+		return okEnvelope(p.resetRoute(req.Body))
 	case req.Path == mgmt+"/plugins/"+p.opts.Name+routeSession && req.Method == http.MethodPost:
 		return okEnvelope(p.sessionRoute(req.Body))
 	default:
@@ -830,23 +843,75 @@ func (p *Plugin) managementHandle(payload []byte) ([]byte, error) {
 // and answers once Anthropic did. A retry while one runs on that account
 // answers at once, so pressing again never adds a request.
 func (p *Plugin) retryRoute(body []byte) ManagementResponse {
+	return p.act(body, routeRetry, func(a accountState) ManagementResponse {
+		if err := p.unblock(a.AuthIndex); err != nil {
+			return jsonResponse(http.StatusBadGateway, map[string]string{"error": err.Error()})
+		}
+		p.note(levelInfo, "oneclaude retried %s on request.", a.Name)
+		p.changed(true)
+		p.readNow([]reading{usageReading(a.ID, a.AuthIndex)}, p.now())
+		return jsonResponse(http.StatusOK, map[string]string{"status": "ok"})
+	})
+}
+
+// resetRoute spends the limit reset Anthropic offers the account the person
+// picked, as Claude Code's /limit-reset does, then reads its usage at once,
+// which shows its week back at 0 and so logs it and clears the proxy's
+// blocks on it. A reset while one runs on that account answers at once, so
+// pressing again never spends a second one.
+func (p *Plugin) resetRoute(body []byte) ManagementResponse {
+	return p.act(body, routeReset, func(a accountState) ManagementResponse {
+		defer p.readNow([]reading{usageReading(a.ID, a.AuthIndex)}, p.now())
+		if a.reset.Grant == "" {
+			return jsonResponse(http.StatusConflict, map[string]string{"error": "Anthropic offers no reset for " + a.Name + " now."})
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+		defer cancel()
+		cred, err := p.host.credential(ctx, a.AuthIndex)
+		if err != nil || cred.OrganizationUUID == "" {
+			return jsonResponse(http.StatusBadGateway, map[string]string{"error": "the login of " + a.Name + " names no organization to reset"})
+		}
+		claim, _ := json.Marshal(map[string]string{"program": resetProgram, "grant_id": a.reset.Grant, "request_id": randomID()})
+		status, answer, err := p.host.fetch(ctx, http.MethodPost, fmt.Sprintf(resetURL, cred.OrganizationUUID), anthropicHeaders(cred), claim)
+		if err != nil {
+			return jsonResponse(http.StatusBadGateway, map[string]string{"error": "Anthropic did not answer: " + err.Error()})
+		}
+		var result struct {
+			Result string `json:"result"`
+			Reason string `json:"reason"`
+		}
+		if status != http.StatusOK || json.Unmarshal(answer, &result) != nil {
+			return jsonResponse(http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("Anthropic answered %d %s", status, http.StatusText(status))})
+		}
+		if result.Result != "reset" {
+			return jsonResponse(http.StatusConflict, map[string]string{"error": "Anthropic did not reset " + a.Name + ": " + strings.ReplaceAll(strings.TrimSpace(result.Result+" "+result.Reason), "_", " ")})
+		}
+		p.note(levelInfo, "oneclaude used a reset on %s on request: %s.", a.Name, a.reset.Label)
+		return jsonResponse(http.StatusOK, map[string]string{"status": "ok"})
+	})
+}
+
+// act runs do for the account body names by its auth_index, unless the same
+// action runs on it, which answers at once.
+func (p *Plugin) act(body []byte, route string, do func(accountState) ManagementResponse) ManagementResponse {
 	var req HostRoutingResetCooldownRequest
 	if json.Unmarshal(body, &req) != nil || req.AuthIndex == "" {
 		return jsonResponse(http.StatusBadRequest, map[string]string{"error": "auth_index is required"})
 	}
-	var id, name string
+	var account accountState
 	p.mu.Lock()
 	for _, a := range p.accounts {
 		if a.AuthIndex == req.AuthIndex {
-			id, name = a.ID, a.Name
+			account = *a
 		}
 	}
-	running := p.retrying[id]
-	if id != "" && !running {
-		p.retrying[id] = true
+	key := route + account.ID
+	running := p.acting[key]
+	if account.ID != "" && !running {
+		p.acting[key] = true
 	}
 	p.mu.Unlock()
-	if id == "" {
+	if account.ID == "" {
 		return jsonResponse(http.StatusNotFound, map[string]string{"error": "no Claude account has that auth_index"})
 	}
 	if running {
@@ -854,16 +919,18 @@ func (p *Plugin) retryRoute(body []byte) ManagementResponse {
 	}
 	defer func() {
 		p.mu.Lock()
-		delete(p.retrying, id)
+		delete(p.acting, key)
 		p.mu.Unlock()
 	}()
-	if err := p.unblock(req.AuthIndex); err != nil {
-		return jsonResponse(http.StatusBadGateway, map[string]string{"error": err.Error()})
-	}
-	p.note(levelInfo, "oneclaude retried %s on request.", name)
-	p.changed(true)
-	p.readNow([]reading{usageReading(id, req.AuthIndex)}, p.now())
-	return jsonResponse(http.StatusOK, map[string]string{"status": "ok"})
+	return do(account)
+}
+
+// randomID is a fresh id for one claim, so Anthropic counts a claim it gets
+// twice once.
+func randomID() string {
+	buf := make([]byte, 16)
+	_, _ = rand.Read(buf)
+	return hex.EncodeToString(buf)
 }
 
 func jsonResponse(status int, body any) ManagementResponse {

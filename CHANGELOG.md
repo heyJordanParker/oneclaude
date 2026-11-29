@@ -2,6 +2,16 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.12.0]
+
+### Added
+- **Reset** on an account at 95% of its week or more that Anthropic offers a limit reset, in the Accounts tab and on the dashboard. It asks first, naming the reset, then spends it as Claude Code's `/limit-reset` does, and the week refills at once.
+- New conversations drain an account at 95% or more to 100%, one account at a time, so a reset gives back a whole week instead of a few percent, and no account's last 3% sits unused. While every account is that full they share the work as before, so the pool keeps every account's agents, and an account whose week ends within 6 hours with quota left still goes first.
+
+### Fixed
+- **Sign in**, **Add account** and **Open dashboard** open the proxy's control panel logged in, where the panel asked for its password in a browser that had none saved.
+- A reset shows within 5 minutes, from Reset, claude.ai or `/limit-reset`. Before, an account whose week was spent got no requests to show it, so its week stayed spent for up to an hour, and the proxy's block on it held until the week's own reset. Now oneclaude reads such an account every 5 minutes, logs the reset, and clears that block.
+
 ## [0.11.3]
 
 ### Added

@@ -62,6 +62,12 @@ func (w Weekly) Now(now time.Time) (Weekly, bool) {
 	return Weekly{Used: 0, ResetsAt: next, ObservedAt: w.ObservedAt}, true
 }
 
+// Spent reports whether the week is used up: Anthropic turns it away, or it
+// stands at 100%.
+func (w Weekly) Spent() bool {
+	return w.Rejected || w.Used >= 1
+}
+
 func (w Weekly) Elapsed(now time.Time) float64 {
 	if w.ResetsAt.IsZero() {
 		return 0

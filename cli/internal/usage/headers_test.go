@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -53,6 +54,28 @@ func TestWeeklyFromCodexReadsTheWindowThatLastsAWeek(t *testing.T) {
 	}
 	if _, ok := WeeklyFromCodex([]byte(`{"rate_limit":{"primary_window":{"used_percent":40,"limit_window_seconds":18000}}}`), now); ok {
 		t.Fatal("a five-hour window is not a weekly reading")
+	}
+}
+
+// The cedar_ember blocks are shaped as Anthropic answered them on 2026-11-29.
+const (
+	weeklyGrant = `{"id":"full-reset-2611","label":"One full limit reset (November 2026)","resets_total":1,"resets_left":%d,"starts_at":"2026-11-10T21:30:00+00:00","ends_at":"2026-12-10T22:00:00+00:00","clears":["seven_day","seven_day_overage_included"],"paused":false,"usable_now":%t,"use_requires_limit":false,"type":"weekly","unavailable_reason":null,"gives_back_weekly":false}`
+	fableGrant  = `{"id":"launch-2610-fable","label":"New model launch: one Fable reset","resets_total":1,"resets_left":1,"ends_at":"2027-03-09T07:59:00+00:00","clears":["seven_day_overage_included"],"paused":false,"usable_now":true,"type":"full","gives_back_weekly":true}`
+)
+
+func TestResetFromEndpointOffersTheGrantThatRefillsTheWeek(t *testing.T) {
+	body := fmt.Sprintf(`{"seven_day":{"utilization":100},"cedar_ember":{"eligible":true,"at_limit":true,"grants":[%s,%s],"next_grant_id":"full-reset-2611"}}`, fmt.Sprintf(weeklyGrant, 1, true), fableGrant)
+	r, ok := ResetFromEndpoint([]byte(body))
+	want := Reset{Grant: "full-reset-2611", Label: "One full limit reset (November 2026)", Left: 1, Expires: time.Date(2026, 12, 10, 22, 0, 0, 0, time.UTC)}
+	if !ok || r != want {
+		t.Fatalf("reset = %+v %v, want %+v", r, ok, want)
+	}
+	spent := fmt.Sprintf(`{"cedar_ember":{"eligible":true,"grants":[%s,%s],"next_grant_id":"launch-2610-fable"}}`, fmt.Sprintf(weeklyGrant, 0, false), fableGrant)
+	if r, ok := ResetFromEndpoint([]byte(spent)); ok {
+		t.Fatalf("reset = %+v, want none: the weekly reset is spent and a Fable reset leaves the week as it is", r)
+	}
+	if r, ok := ResetFromEndpoint([]byte(`{"cedar_ember":{"eligible":false,"ineligible_reason":"cli_version","grants":[]}}`)); ok {
+		t.Fatalf("reset = %+v, want none for an account Anthropic offers no reset", r)
 	}
 }
 

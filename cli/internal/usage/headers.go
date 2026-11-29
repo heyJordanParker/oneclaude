@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -109,6 +110,58 @@ func WeeklyFromEndpoint(body []byte, now time.Time) (model.Weekly, bool) {
 		}
 	}
 	return model.Weekly{}, false
+}
+
+// A Reset is a limit reset Anthropic offers an account that refills its
+// all-models weekly limit: the grant it comes from, the grant's label, how
+// many of its resets are left, and when they expire.
+type Reset struct {
+	Grant   string    `json:"grant"`
+	Label   string    `json:"label"`
+	Left    int       `json:"left"`
+	Expires time.Time `json:"expires"`
+}
+
+// ResetFromEndpoint reads the reset /api/oauth/usage?cedar_ember=1 offers,
+// the one Claude Code's /limit-reset spends: the grant that refills the
+// all-models weekly limit and can be used now, Anthropic's next grant when it
+// does, else the one that expires first.
+func ResetFromEndpoint(body []byte) (Reset, bool) {
+	var p struct {
+		CedarEmber *struct {
+			Eligible    bool   `json:"eligible"`
+			NextGrantID string `json:"next_grant_id"`
+			Grants      []struct {
+				ID         string   `json:"id"`
+				Label      string   `json:"label"`
+				ResetsLeft int      `json:"resets_left"`
+				EndsAt     string   `json:"ends_at"`
+				Clears     []string `json:"clears"`
+				Paused     bool     `json:"paused"`
+				UsableNow  bool     `json:"usable_now"`
+			} `json:"grants"`
+		} `json:"cedar_ember"`
+	}
+	if json.Unmarshal(body, &p) != nil || p.CedarEmber == nil || !p.CedarEmber.Eligible {
+		return Reset{}, false
+	}
+	var offer Reset
+	found := false
+	for _, g := range p.CedarEmber.Grants {
+		if g.ID == "" || g.ResetsLeft < 1 || g.Paused || !g.UsableNow || !slices.Contains(g.Clears, "seven_day") {
+			continue
+		}
+		r := Reset{Grant: g.ID, Label: strings.TrimSpace(g.Label), Left: g.ResetsLeft}
+		r.Expires, _ = time.Parse(time.RFC3339, g.EndsAt)
+		r.Expires = r.Expires.UTC()
+		switch {
+		case g.ID == p.CedarEmber.NextGrantID:
+			return r, true
+		case !found, !r.Expires.IsZero() && (offer.Expires.IsZero() || r.Expires.Before(offer.Expires)):
+			offer, found = r, true
+		}
+	}
+	return offer, found
 }
 
 // WeeklyFromCodex reads ChatGPT's wham/usage, whose rate_limit holds a

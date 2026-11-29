@@ -472,8 +472,10 @@ func (p *Plugin) observe(rec UsageRecord) {
 	weekly, haveWeekly := usage.WeeklyFromHeaders(rec.ResponseHeaders, now)
 	p.mu.Lock()
 	a := p.accounts[rec.AuthID]
+	var before float64
+	var wasReset bool
 	if haveWeekly {
-		a.weekly, a.known = weekly, true
+		before, wasReset = a.take(weekly, now)
 		p.dirty = true
 	}
 	served, throttled, overloaded, notFound, failed, unreachable := a.served[modelID], a.throttled, a.overloaded, a.notFound, a.failed, p.unreachable
@@ -508,6 +510,9 @@ func (p *Plugin) observe(rec UsageRecord) {
 	}
 	plan, name := a.Plan, a.Name
 	p.mu.Unlock()
+	if wasReset {
+		p.host.spawn(func() { p.weekReset(name, rec.AuthIndex, before) })
+	}
 	status := rec.Failure.StatusCode
 	if outcome == "ok" {
 		status = http.StatusOK

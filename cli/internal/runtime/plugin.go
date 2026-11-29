@@ -48,7 +48,9 @@ type Options struct {
 // checked the login on disk, which the proxy may have refreshed since.
 // expires is when the login on disk runs out, and renews whether it holds a
 // refresh token, so the proxy renews it. cantRenew is whether the proxy has
-// failed to renew it while nothing but a new sign-in would fix that.
+// failed to renew it while nothing but a new sign-in would fix that. reset is
+// the limit reset Anthropic offers it, when one refills its week, and
+// resetRead whether a usage reading since the load said.
 type accountState struct {
 	model.Account
 	weekly     model.Weekly
@@ -65,7 +67,24 @@ type accountState struct {
 	expires    time.Time
 	renews     bool
 	cantRenew  bool
+	reset      usage.Reset
+	resetRead  bool
 }
+
+// take keeps a weekly reading, and reports what the week stood at before it
+// when the reading says Anthropic reset it since: a drop of resetDrop or more
+// that the week's own reset doesn't explain, as a limit reset sets the week
+// back to 0.
+func (a *accountState) take(w model.Weekly, now time.Time) (before float64, wasReset bool) {
+	was, _ := a.weekly.Now(now)
+	a.weekly, a.known = w, true
+	return was.Used, was.Used-w.Used >= resetDrop
+}
+
+// resetDrop is how far a week's usage falls at a reset, at the least: a
+// reading only ever rises within a week, by a point or two of rounding at
+// most between the headers and the usage endpoint.
+const resetDrop = 0.05
 
 func (a *accountState) loginFails() bool {
 	return a.signedOut || a.refused != ""
@@ -143,7 +162,9 @@ type Plugin struct {
 	imported       bool
 	repaired       bool
 	failedAt       map[string]time.Time
-	retrying       map[string]bool
+	// acting holds each account action a person pressed that still runs, by
+	// its route and the account's id.
+	acting map[string]bool
 
 	filterFailedAt map[string]time.Time
 	responses      map[string]*response
@@ -177,7 +198,7 @@ func New(opts Options) *Plugin {
 		requests: map[string]request{},
 		history:  newRequestHistory(),
 		failedAt: map[string]time.Time{},
-		retrying: map[string]bool{},
+		acting:   map[string]bool{},
 
 		filterFailedAt: map[string]time.Time{},
 		responses:      map[string]*response{},

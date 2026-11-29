@@ -114,13 +114,18 @@ const since = `pool unreachable since ${momentOf(now, new Date().toISOString())}
 
 const answered = (text: object): HttpResponse => ({ status: 200, ok: true, headers: {}, text: JSON.stringify(text) })
 
+// REDRAW_GAP_MS is the least time cmod 8.10 and later leaves between two
+// redraws of a mod's parts.
+const REDRAW_GAP_MS = 100
+
 // pooled starts the mod against a pool whose status.json answer the test
 // changes, as the plugin answers it: an ask after the change the pool's
 // status holds waits until change answers it, and any other ask gets the
 // answer at once. Every other address answers other. asked keeps the change
 // each status.json ask named after, or null, and devices the machine it
 // named, and timers the length of each wait the mod started on its clock.
-// lapse ends every wait of ms.
+// lapse ends every wait of ms. cmod's own gap between two redraws of the mod,
+// REDRAW_GAP_MS, ends at once, so the line shows each change as it lands.
 function pooled(answer: Status | Error | Promise<HttpResponse>, options: { readonly files?: Record<string, string>; readonly other?: (url: string, init?: HttpOptions) => HttpResponse | Promise<HttpResponse> } = {}) {
   const tested = testMod(oneclaude, { files: options.files ?? {} })
   const waits: { readonly ms: number; readonly fn: () => unknown }[] = []
@@ -142,6 +147,10 @@ function pooled(answer: Status | Error | Promise<HttpResponse>, options: { reado
     },
   }
   tested.fakes.clock.after = (ms, fn) => {
+    if (ms === REDRAW_GAP_MS) {
+      void Promise.resolve().then(fn)
+      return { cancel() {} }
+    }
     const wait = { ms, fn }
     waits.push(wait)
     pool.timers.push(ms)
@@ -341,19 +350,22 @@ test('an account whose login the proxy can\'t renew keeps its bar, shows when it
 // ranOn answers uname with system and records each program the mod runs.
 const ranOn = (system: string, ran: (readonly string[])[]) => async (argv: readonly string[]) => (ran.push(argv), { exitCode: 0, stdout: argv[0] === 'uname' ? `${system}\n` : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
 
-test('Sign in, Add account and Open dashboard open the proxy\'s pages in the browser', async () => {
+const signedIn = (page: string): string => `${LOCAL_POOL}/v0/resource/plugins/oneclaude/dashboard#key=oneclaude&page=${encodeURIComponent(page)}`
+
+test('Sign in, Add account and Open dashboard open the proxy\'s pages in the browser, logged in with oneclaude\'s key, which no drawing holds', async () => {
   const tested = answering({ text: JSON.stringify({ ...status, accounts: status.accounts.map((account) => (account.name === 'jarvis' ? { ...account, signed_out: true } : account)) }) })
   const ran: (readonly string[])[] = []
   tested.fakes.process.run = ranOn('Darwin', ran)
   await tested.type('/accounts')
+  expect(JSON.stringify(await tested.shown.view.lines())).not.toContain('oneclaude&')
   await tested.shown.view.press('sign-in-jarvis')
   await tested.shown.view.press('add-account')
   await tested.shown.view.press('open-dashboard')
   await tested.settle()
   expect(ran.filter((argv) => argv[0] === 'open')).toEqual([
-    ['open', `${LOCAL_POOL}/management.html#/oauth`],
-    ['open', `${LOCAL_POOL}/management.html#/oauth`],
-    ['open', `${LOCAL_POOL}/management.html#/plugin-pages/oneclaude/0`],
+    ['open', signedIn('/oauth')],
+    ['open', signedIn('/oauth')],
+    ['open', signedIn('/plugin-pages/oneclaude/0')],
   ])
 })
 
@@ -363,7 +375,31 @@ test('Sign in copies the login page\'s link where the computer has no browser to
   await tested.type('/accounts')
   await tested.shown.view.press('sign-in-jarvis')
   await tested.settle()
-  expect(tested.calls.filter((call) => call.call === 'ui.copy').map((call) => call.args)).toEqual([[{ text: `${LOCAL_POOL}/management.html#/oauth`, surface: 'terminal' }]])
+  expect(tested.calls.filter((call) => call.call === 'ui.copy').map((call) => (call.args[0] as { readonly text: string }).text)).toEqual([signedIn('/oauth')])
+})
+
+test('a nearly empty account Anthropic offers a reset shows Reset, which asks first, then spends it with oneclaude\'s key', async () => {
+  const offer = { grant: 'full-reset-2611', label: 'One full limit reset (November 2026)', left: 1, expires: '2026-12-10T22:00:00Z' }
+  const offered = { ...status, accounts: status.accounts.map((account) => (account.name === 'turing' ? { ...account, used: 0.97, reset: offer } : account.name === 'lamport' ? { ...account, reset: offer, used: 0.4, empty: false } : account)) }
+  const asked: { url: string; key?: string; body?: string }[] = []
+  const tested = testMod(oneclaude, { files: stored('oneclaude') })
+  tested.fakes.http.fetch = async (url, init) => {
+    if (url.endsWith('/reset')) {
+      asked.push({ url, key: init?.headers?.['Authorization'], body: textOf(init?.body ?? '') })
+      return { status: 200, ok: true, headers: {}, text: '{"status":"ok"}' }
+    }
+    return { status: 200, ok: true, headers: {}, text: url.endsWith('/auth-files') ? '{"files":[]}' : JSON.stringify(offered) }
+  }
+  await tested.type('/accounts')
+  const pane = (await tested.shown.view.lines()).join('\n')
+  expect(pane).toContain(`1 reset until ${momentOf(offer.expires, now)}  [ Reset ]`)
+  expect(pane.match(/\[ Reset \]/g)).toHaveLength(1)
+  await tested.shown.view.press('reset-turing')
+  expect((await tested.shown.view.lines()).join('\n')).toContain('Use One full limit reset (November 2026) on turing?')
+  expect(asked).toEqual([])
+  await tested.shown.view.press('reset-confirm-turing')
+  await tested.settle()
+  expect(asked).toEqual([{ url: `${LOCAL_POOL}/v0/management/plugins/oneclaude/reset`, key: 'Bearer oneclaude', body: '{"auth_index":"t1"}' }])
 })
 
 test('Retry asks the plugin to retry the account, with oneclaude\'s key, and the row clears at the blocks change it counts', async () => {
