@@ -5,7 +5,7 @@ import { poolBar } from '../components/pool-bar.js'
 import { Facts, factText, type Fact } from '../components/pool-line.js'
 import { calendarOf, WeeklyResets } from '../components/weekly-resets.js'
 import type { OneclaudeState, UsageView } from '../state.js'
-import { ACCOUNTS, addAccountUrl, ago, agentsOf, BAR_WIDTH, blocksOf, claudeKey, clockOf, codexKey, dashboardUrl, evenOf, FAMILIES, momentOf, paceOf, percent, plural, POOL, PROBLEMS, retry, rowKey, until, warningOf, type Account, type Blocks, type Codex, type LogEntry, type Shown, type Status } from '../status.js'
+import { ACCOUNTS, ago, agentsOf, BAR_WIDTH, blocksOf, claudeKey, clockOf, codexKey, DASHBOARD, evenOf, FAMILIES, momentOf, NEARLY_EMPTY, openPanel, paceOf, percent, plural, POOL, PROBLEMS, reset, retry, rowKey, SIGN_IN, until, warningOf, type Account, type Blocks, type Codex, type LogEntry, type Shown, type Status } from '../status.js'
 import { BREAKDOWNS, dailyChart, GUTTER, optimizePrompt, PERIODS, readUsage, UNITS, usageLayout, type TableLine, type UsageTable } from '../usage.js'
 
 const COMBINED = 'Combined usage'
@@ -60,8 +60,8 @@ export const accountsView: ViewInit<OneclaudeState> = {
         {mod.state.memory.table === null ? null : <ChartSection table={mod.state.memory.table} view={mod.state.memory.usage} />}
         {status.log.length === 0 ? null : <LogSection log={status.log} />}
         <Box paddingX={2} gap={2}>
-          <Button key="open-dashboard" dimColor href={dashboardUrl(mod.state.memory.pool)} label="Open dashboard" />
-          <Button key="add-account" dimColor href={addAccountUrl(mod.state.memory.pool)} label="Add account" />
+          <Button key="open-dashboard" dimColor onPress={() => void openPanel(mod, DASHBOARD)} label="Open dashboard" />
+          <Button key="add-account" dimColor onPress={() => void openPanel(mod, SIGN_IN)} label="Add account" />
         </Box>
       </Box>
     )
@@ -133,10 +133,10 @@ function combinedRow(status: Status, shown: Shown | undefined): Row {
 // claudeRow is one Claude account. An account in trouble shows what is wrong
 // in a word or two and the one button that fixes it: Sign in when Anthropic
 // rejects its login or the proxy can't renew it, else Retry. The log holds
-// the reason.
+// the reason. A nearly empty account Anthropic offers a reset shows Reset.
 function claudeRow(mod: Mod<OneclaudeState>, account: Account, blocks: Blocks, now: string, shown: Shown | undefined): Row {
   const key = rowKey(account)
-  const signIn = <Button key={`sign-in-${account.name}`} dimColor href={addAccountUrl(mod.state.memory.pool)} label="Sign in" />
+  const signIn = <Button key={`sign-in-${account.name}`} dimColor onPress={() => void openPanel(mod, SIGN_IN)} label="Sign in" />
   if (account.refused !== undefined) {
     return { key, name: account.name, facts: [], trouble: <TroubleView text="refused"><RetryButton mod={mod} account={account} /></TroubleView> }
   }
@@ -145,8 +145,9 @@ function claudeRow(mod: Mod<OneclaudeState>, account: Account, blocks: Blocks, n
   }
   const last = blocksOf(account, blocks, now).map((block) => block.until).sort().at(-1)
   const trouble = account.signs_out_at !== undefined ? <TroubleView text={`signs out at ${momentOf(account.signs_out_at, now)}`}>{signIn}</TroubleView>
-    : last === undefined ? undefined
-    : <TroubleView text={`blocked until ${momentOf(last, now)}`}><RetryButton mod={mod} account={account} /></TroubleView>
+    : last !== undefined ? <TroubleView text={`blocked until ${momentOf(last, now)}`}><RetryButton mod={mod} account={account} /></TroubleView>
+    : account.reset !== undefined && account.used >= NEARLY_EMPTY ? <ResetView mod={mod} account={account} now={now} />
+    : undefined
   if (!account.known) return { key, name: account.name, facts: ['not read yet'], trouble }
   const agents = FAMILIES.filter((family) => (account.agents[family] ?? 0) > 0).map((family) => `${account.agents[family]} ${family}`)
   return {
@@ -179,6 +180,39 @@ function RetryButton({ mod, account }: { readonly mod: Mod<OneclaudeState>; read
     if (failure !== undefined) mod.toast.error(`Could not clear ${account.name}'s blocks`, { description: failure })
   }
   return <Button key={`retry-${account.name}`} dimColor onPress={press} label="Retry" />
+}
+
+// ResetView offers the reset Anthropic holds for a nearly empty account, and
+// asks first, in its own place, because a reset refills a whole week and
+// Anthropic gives few.
+function ResetView({ mod, account, now }: { readonly mod: Mod<OneclaudeState>; readonly account: Account; readonly now: string }): JSX.Element {
+  const offer = account.reset!
+  const keep = (): void => {
+    mod.state.memory.resetting = null
+  }
+  if (mod.state.memory.resetting !== account.name) {
+    return (
+      <Box gap={2}>
+        <Text dimColor>{`${plural(offer.left, 'reset')} until ${momentOf(offer.expires, now)}`}</Text>
+        <Button key={`reset-${account.name}`} dimColor onPress={() => { mod.state.memory.resetting = account.name }} label="Reset" />
+      </Box>
+    )
+  }
+  const press = async (): Promise<void> => {
+    keep()
+    const failure = await reset(mod, account)
+    if (failure !== undefined) mod.toast.error(`Could not reset ${account.name}'s week`, { description: failure })
+  }
+  return (
+    <Box flexDirection="column">
+      <Text bold wrap="wrap">{`Use ${offer.label} on ${account.name}?`}</Text>
+      <Text dimColor wrap="wrap">{`It refills ${account.name}'s week now. ${plural(offer.left, 'reset')} left.`}</Text>
+      <Box gap={2}>
+        <Button key={`reset-confirm-${account.name}`} variant="primary" onPress={press} label="Reset" />
+        <Button key={`reset-keep-${account.name}`} dimColor onPress={keep} label="Keep it" />
+      </Box>
+    </Box>
+  )
 }
 
 function codexRow(account: Codex, now: string, shown: Shown | undefined): Row {

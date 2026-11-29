@@ -1,4 +1,4 @@
-import { fs, http, settings, type HttpResponse, type Mod } from '../node_modules/@cmodjs/core/mod.js'
+import { clipboard, fs, http, process, settings, type HttpResponse, type Mod } from '../node_modules/@cmodjs/core/mod.js'
 import type { Color } from '../node_modules/@cmodjs/core/ui/elements.js'
 import type { OneclaudeState } from './state.js'
 
@@ -24,11 +24,35 @@ export const statusUrl = (pool: string): string => `${resourcesOf(pool)}/status.
 
 export const usageUrl = (pool: string): string => `${resourcesOf(pool)}/usage.json`
 
-// The panel shows oneclaude's dashboard as its first plugin page, and asks
-// for its login first when it holds none.
-export const dashboardUrl = (pool: string): string => `${pool}/management.html#/plugin-pages/oneclaude/0`
+// The panel shows oneclaude's dashboard as its first plugin page, and signs
+// in accounts on its OAuth page.
+export const DASHBOARD = '/plugin-pages/oneclaude/0'
+export const SIGN_IN = '/oauth'
 
-export const addAccountUrl = (pool: string): string => `${pool}/management.html#/oauth`
+// panelUrl opens the panel's page through oneclaude's dashboard, which saves
+// key where the panel keeps the key it logs in with, so the panel asks for
+// none. The key rides after the #, which the browser never sends.
+export function panelUrl(pool: string, page: string, key: string | undefined): string {
+  if (key === undefined) return `${pool}/management.html#${page}`
+  return `${resourcesOf(pool)}/dashboard#${new URLSearchParams({ key, page }).toString()}`
+}
+
+// openPanel opens a page of the proxy's panel logged in with oneclaude's key,
+// read at the press, so no drawing of the view holds the key. It opens the
+// browser as a Button's href does, and copies the link where the computer
+// has none to open: over ssh, and on Linux with no display.
+export async function openPanel(mod: Mod<OneclaudeState>, page: string): Promise<void> {
+  const url = panelUrl(mod.state.memory.pool, page, await keyOf(mod))
+  const [system, place] = await Promise.all([
+    process.run(['uname', '-s']).then(({ stdout }) => stdout.trim()),
+    process.run(['sh', '-c', 'printf "%s|%s%s" "$SSH_CONNECTION" "$DISPLAY" "$WAYLAND_DISPLAY"']).then(({ stdout }) => stdout),
+  ])
+  const [ssh = '', display = ''] = place.split('|')
+  const opener = ssh !== '' ? undefined : system === 'Darwin' ? 'open' : display !== '' ? 'xdg-open' : undefined
+  if (opener !== undefined && (await process.run([opener, url]).then(({ exitCode }) => exitCode === 0, () => false))) return
+  await clipboard.write(url)
+  mod.toast('Copied the link to the panel', { description: 'Open it in a browser on this computer.' })
+}
 
 // KEY is the file in the mod's data folder that holds the proxy's management
 // key, written by oneclaude install or the management-key step once the proxy
@@ -87,9 +111,14 @@ export type Account = {
   readonly signs_out_at?: string
   readonly refused?: string
   readonly throttled_at?: string
+  readonly reset?: Reset
   readonly agents: Readonly<Partial<Record<Family, number>>>
   readonly limits: Readonly<Partial<Record<Family, number>>>
 }
+
+// A Reset is a limit reset Anthropic offers an account that refills its week:
+// its label, how many are left, and when they expire.
+export type Reset = { readonly label: string; readonly left: number; readonly expires: string }
 
 // A LogEntry is one event that changed where requests go, worded by the
 // plugin.
@@ -231,10 +260,20 @@ export async function sharedBlocks(mod: Mod<OneclaudeState>, change: number | un
 // empty 404, as when the pool and this session run oneclaude versions that
 // name the route differently.
 export async function retry(mod: Mod<OneclaudeState>, account: Account): Promise<string | undefined> {
+  return act(mod, account, 'retry')
+}
+
+// reset asks the plugin to spend the reset Anthropic offers the account, and
+// returns the cause when it spent none, or undefined once it did.
+export async function reset(mod: Mod<OneclaudeState>, account: Account): Promise<string | undefined> {
+  return act(mod, account, 'reset')
+}
+
+async function act(mod: Mod<OneclaudeState>, account: Account, action: 'retry' | 'reset'): Promise<string | undefined> {
   const pool = mod.state.memory.pool
   const key = await keyOf(mod)
   if (key === undefined) return 'No management key. Enter it in the Install oneclaude tab.'
-  const response = await manage(mod, key, '/plugins/oneclaude/retry', { method: 'POST', body: JSON.stringify({ auth_index: account.auth_index }) })
+  const response = await manage(mod, key, `/plugins/oneclaude/${action}`, { method: 'POST', body: JSON.stringify({ auth_index: account.auth_index }) })
   if (response === undefined) return `${pool} did not respond.`
   if (response.ok) return undefined
   if (response.status === 401) return '401 Unauthorized: the pool rejected the management key. Enter it in the Install oneclaude tab.'
