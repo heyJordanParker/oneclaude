@@ -2,6 +2,16 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.12.1]
+
+### Fixed
+- New conversations share the accounts in proportion to the quota each can spend, where each new conversation went to the one best account. A freshly reset account took every new agent until Anthropic limited it, and nearly empty accounts took every agent one after another while an idle account sat at 0%.
+- A nearly empty account that holds a reset still drains to 100% first, with a top share of new conversations instead of all of them.
+- **Reset** shows on every account that holds a reset, with how many it holds, where it showed only at 95% or more.
+
+### Changed
+- The mod runs on cmod 8.12.1.
+
 ## [0.12.0]
 
 ### Added
