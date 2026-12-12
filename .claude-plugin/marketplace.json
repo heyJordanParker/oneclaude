@@ -10,8 +10,8 @@
       "description": "Every Claude subscription you have, as one pool: routing, usage, pace and agents under the prompt",
       "source": {
         "source": "archive",
-        "url": "https://github.com/heyJordanParker/oneclaude/releases/download/v0.12.0/oneclaude-0.12.0.zip",
-        "sha256": "d64527105b0750fa7ef6c6def705d0a6423fb1c011410f2cc3bac1830f6ee427"
+        "url": "https://github.com/heyJordanParker/oneclaude/releases/download/v0.12.1/oneclaude-0.12.1.zip",
+        "sha256": "621fd14abd821e2d44bc259259dd0e55e3bd4879e07102f5976fe7cdbee2b357"
       }
     },
     {
