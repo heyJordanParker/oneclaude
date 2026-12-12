@@ -2,6 +2,14 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.0]
+
+### Added
+- A fork, or any new conversation whose messages start like another's, starts on the account that cached those messages while it has room, so it reads them from the cache instead of writing them again on another account.
+
+### Fixed
+- Sessions that share a filter's `x-oneclaude-cache-key` each count as their own agent, so a burst of them can't push one account past its agent limit. Before, they all counted as one agent.
+
 ## [0.12.1]
 
 ### Fixed

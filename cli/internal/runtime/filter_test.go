@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -142,28 +143,52 @@ func TestAFilterSetsAndRemovesHeadersButNeverTheCredentials(t *testing.T) {
 	}
 }
 
-func TestACacheKeyPlacesEveryRequestThatSharesItAsOneAgent(t *testing.T) {
-	p := newTestPlugin(t, enabled)
+func cacheKeyFilter(t *testing.T, p *Plugin, sessions ...string) {
+	t.Helper()
 	server, _ := filterServer(t, func(filterMessage) any {
 		return map[string]any{"headers": map[string]any{"x-oneclaude-cache-key": "memory-4f2a"}}
 	})
-	addFilters(t, p, "s1", Filter{Name: "memory", URL: server.URL})
-	addFilters(t, p, "s2", Filter{Name: "memory", URL: server.URL})
-
-	for _, sessionID := range []string{"s1", "s2"} {
-		in := interceptSession(t, p, sessionID, `{"a":1}`)
-		if in.Headers.Get(headerKey) != "cache/memory-4f2a" {
-			t.Fatalf("%s placed as %q, want the cache key", sessionID, in.Headers.Get(headerKey))
-		}
-		if in.Headers.Get(headerCacheKey) != "" || !slices.Contains(in.ClearHeaders, headerCacheKey) {
-			t.Fatal("the cache key header would reach Anthropic")
-		}
+	for _, sessionID := range sessions {
+		addFilters(t, p, sessionID, Filter{Name: "memory", URL: server.URL})
 	}
-	p.mu.Lock()
-	r := p.requests["t1"]
-	p.mu.Unlock()
-	if r.key != "cache/memory-4f2a" || r.id.Session != "s2" {
-		t.Fatalf("recorded %+v, want the cache key placed and the session kept for usage", r)
+}
+
+func TestACacheKeyPlacesANewConversationOnTheAccountThatHoldsIt(t *testing.T) {
+	p := newTestPlugin(t, enabled)
+	cacheKeyFilter(t, p, "s1", "s2")
+	send(t, p, "r0", "s0", "", "claude-opus-5-5", []string{"roomy"}, weekly(0.1, 6*24*time.Hour), 200)
+	send(t, p, "r1", "s1", "", "claude-opus-5-5", []string{"busy"}, weekly(0.7, 6*24*time.Hour), 200)
+
+	got, in := send(t, p, "r2", "s2", "", "claude-opus-5-5", []string{"roomy", "busy"}, nil, 200)
+
+	if got != "busy" {
+		t.Fatalf("s2 went to %s, want busy, which holds its cache key", got)
+	}
+	if in.Headers.Get(headerKey) != "s2" {
+		t.Fatalf("s2 placed as %q, want its own conversation", in.Headers.Get(headerKey))
+	}
+	if !slices.Contains(in.ClearHeaders, headerCacheKey) || !slices.Contains(in.ClearHeaders, headerGroup) || !slices.Contains(in.ClearHeaders, headerPrefer) {
+		t.Fatalf("cleared %v, want the cache key and the pool's own headers kept from Anthropic", in.ClearHeaders)
+	}
+}
+
+func TestEveryConversationThatSharesACacheKeyCountsAsItsOwnAgent(t *testing.T) {
+	p := newTestPlugin(t, enabled)
+	var sessions []string
+	for i := 0; i < 8; i++ {
+		sessions = append(sessions, fmt.Sprintf("s%d", i))
+	}
+	cacheKeyFilter(t, p, sessions...)
+	placed := map[string]int{}
+	for i, sessionID := range sessions {
+		got, _ := send(t, p, fmt.Sprintf("r%d", i), sessionID, "", "claude-fable-5", []string{"a", "b"}, weekly(0.3, 72*time.Hour), 200)
+		placed[got]++
+	}
+	if active := p.agents.Active(testNow); active["a"]["fable"]+active["b"]["fable"] != 8 {
+		t.Fatalf("active = %v, want 8 agents", active)
+	}
+	if placed["a"] != 6 && placed["b"] != 6 {
+		t.Fatalf("placed %v, want 6 on the account that holds the key, its Fable limit, and the rest on the other", placed)
 	}
 }
 

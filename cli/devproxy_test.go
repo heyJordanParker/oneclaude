@@ -99,6 +99,48 @@ func served(t *testing.T) map[string]int {
 	return out
 }
 
+// devServedBy sends one request with messages and answers the account that
+// served it.
+func devServedBy(t *testing.T, session, messages string) string {
+	t.Helper()
+	before := served(t)
+	body := `{"model":"claude-opus-5-5","max_tokens":20,"stream":true,"messages":` + messages + `}`
+	req, _ := http.NewRequest(http.MethodPost, devProxy+"/v1/messages", strings.NewReader(body))
+	req.Header.Set("x-api-key", "dev-client")
+	req.Header.Set("content-type", "application/json")
+	req.Header.Set("anthropic-version", "2023-06-01")
+	req.Header.Set("X-Claude-Code-Session-Id", session)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("%s = %d", session, resp.StatusCode)
+	}
+	for key, n := range served(t) {
+		if n != before[key] {
+			return key
+		}
+	}
+	t.Fatalf("%s reached no account", session)
+	return ""
+}
+
+func TestDevProxyForksGoToTheAccountThatCachedTheirConversation(t *testing.T) {
+	devOnly(t)
+	run := rand.Int()
+	first := fmt.Sprintf(`{"role":"user","content":[{"type":"text","text":"plan %d"}]}`, run)
+	parent := devServedBy(t, fmt.Sprintf("parent-%d", run), fmt.Sprintf(`[{"role":"user","content":[{"type":"text","text":"plan %d","cache_control":{"type":"ephemeral"}}]}]`, run))
+	for i := 0; i < 6; i++ {
+		fork := fmt.Sprintf(`[%s,{"role":"assistant","content":"ok"},{"role":"user","content":[{"type":"text","text":"turn %d","cache_control":{"type":"ephemeral"}}]}]`, first, i)
+		if got := devServedBy(t, fmt.Sprintf("fork-%d-%d", run, i), fork); got != parent {
+			t.Fatalf("fork %d went to %s, want %s, which cached its conversation", i, got, parent)
+		}
+	}
+}
+
 func TestDevProxyAConversationStaysOnOneAccount(t *testing.T) {
 	devOnly(t)
 	session := fmt.Sprintf("stick-%d", rand.Int())

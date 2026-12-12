@@ -34,6 +34,10 @@ Claude Code caches each conversation's prompt on Anthropic's side, and the cache
 
 A conversation idle for longer than an hour, `affinity.ttl`, can move to another account, because its cache has gone cold by then. oneclaude knows a conversation by the session and agent ids Claude Code sends with each request. It keeps each conversation's account in `agents.json`, so a reload or an update of the plugin keeps every conversation where it was.
 
+## Why a fork starts on its parent's account
+
+A new conversation whose messages start the way another conversation's do, such as a fork of a session, goes to the account that cached those messages, as long as that account has room for another agent. Inference gateways such as Kubernetes' Gateway API Inference Extension send a request to the server that holds its cached prefix the same way. So the fork reads its parent's conversation from the cache instead of writing it again on another account. oneclaude remembers which account holds each conversation for an hour, `affinity.ttl`, and only by its messages: every session shares Claude Code's system prompt and tools, so those alone send no new conversation anywhere. A fork still counts as its own agent, so an account at its limit sends the next fork to the account the shares pick.
+
 ## Why a subagent can wait
 
 An account runs only so many agents of one model at once before Anthropic throttles it. oneclaude keeps a limit for each plan and model family. The defaults for Claude Max 20x are 19 Opus and 6 Fable agents at once, the most one account ran without a throttle in four months of Claude Code transcripts. Sonnet and Haiku take Opus's 19, because Anthropic gives each model its own bucket of the same size. Other plans start from the same numbers.

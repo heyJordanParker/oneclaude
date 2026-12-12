@@ -100,7 +100,7 @@ type codexAccount struct {
 }
 
 // request is an intercepted request until its usage arrives. key is the
-// agent the pick placed it as: its session's, or a filter's cache key.
+// agent the pick placed it as: its session's, or its subagent's.
 type request struct {
 	id     session.Identity
 	key    string
@@ -136,6 +136,7 @@ type Plugin struct {
 	now     func() time.Time
 	cfg     atomic.Pointer[model.Settings]
 	agents  *session.Agents
+	caches  *Caches
 	book    *limits.Book
 	records *session.Records
 
@@ -191,6 +192,7 @@ func New(opts Options) *Plugin {
 		host:     newHost(opts.Host),
 		now:      opts.Now,
 		agents:   session.NewAgents(),
+		caches:   NewCaches(),
 		book:     limits.NewBook(),
 		records:  session.NewRecords(opts.ClaudeProjects),
 		accounts: map[string]*accountState{},

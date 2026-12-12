@@ -79,13 +79,13 @@ For a streamed request, a successful `body` is the list of events Claude Code re
 
 ## Keep requests on one account's cache
 
-oneclaude keeps each session on one account while its prompt cache is warm. A filter that makes requests from several sessions share text, such as one conversation for every session, keeps them on one account with a header:
+oneclaude keeps each session on one account while its prompt cache is warm, and starts a new session whose messages begin like another's on the account that cached them. A filter that makes several sessions share text, such as one conversation for every session, can name that text with a header, so sessions that start in the same second, before any account has cached it, start on one account too:
 
 ```json
 { "headers": { "x-oneclaude-cache-key": "memory-4f2a" } }
 ```
 
-oneclaude places every request with the same value on one account, as one agent, and moves it to another account only when that account is full. It removes the header before Anthropic sees it. Usage still counts each request under its own session.
+oneclaude starts each new session with the same value on the account that holds it, while that account has room for another agent, and otherwise on the account the shares pick, which then holds the value. Each session still counts as its own agent toward the account's limit and stays on its account. oneclaude removes the header before Anthropic sees it.
 
 ## Answer a response
 

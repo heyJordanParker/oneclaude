@@ -20,12 +20,19 @@ import (
 
 // The interceptor is the only hook that sees the request body and the client's
 // headers, so it hands the agent's identity to the pick in these headers.
+// headerPrefer names the account that holds the request's prompt or its cache
+// key's group. headerGroup is the group and headerPrompts the prompt's
+// fingerprints, which the pick records as held by the account it picks, so a
+// fork sent a moment later already finds them.
 const (
-	headerKey    = "X-Oneclaude-Key"
-	headerFamily = "X-Oneclaude-Family"
+	headerKey     = "X-Oneclaude-Key"
+	headerFamily  = "X-Oneclaude-Family"
+	headerPrefer  = "X-Oneclaude-Prefer"
+	headerGroup   = "X-Oneclaude-Group"
+	headerPrompts = "X-Oneclaude-Prompts"
 )
 
-var bridgeHeaders = []string{headerKey, headerFamily}
+var bridgeHeaders = []string{headerKey, headerFamily, headerPrefer, headerGroup, headerPrompts}
 
 const (
 	claudeProvider = "claude"
@@ -59,6 +66,7 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 	}
 
 	var body []byte
+	var group string
 	headers := http.Header{}
 	cleared := append(slices.Clone(bridgeHeaders), headerCacheKey)
 	if filters := p.sessions.of(id.Session).Filters; len(filters) > 0 {
@@ -72,9 +80,25 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 		}
 		headers, cleared = out.set, append(cleared, out.cleared...)
 		if out.cacheKey != "" {
-			key = "cache/" + out.cacheKey
+			group = "cache/" + out.cacheKey
 		}
 		p.expectResponse(req.RequestID, out.responses, c, now)
+	}
+	sent := body
+	if sent == nil {
+		sent = req.Body
+	}
+	prompts, marked := prefixesOf(sent)
+	holder := p.caches.Holder(prompts, now, s.AffinityTTL)
+	if group != "" {
+		holder = p.caches.Holder([]string{group}, now, s.AffinityTTL)
+		headers.Set(headerGroup, group)
+	}
+	if holder != "" {
+		headers.Set(headerPrefer, holder)
+	}
+	if len(marked) > 0 {
+		headers.Set(headerPrompts, strings.Join(marked, " "))
 	}
 
 	if rid := requestKey(req.TraceID, req.RequestID); rid != "" {
@@ -204,18 +228,38 @@ func (p *Plugin) pick(req SchedulerPickRequest) SchedulerPickResponse {
 	now := p.now()
 	p.remember(ids)
 
-	if account, ok := p.agents.Bound(key, now, s.AffinityTTL); ok && contains(ids, account) && !p.loginFailsOn(account) {
-		p.agents.Touch(key, account, family, now)
-		p.host.spawn(func() { p.changed(false) })
-		return SchedulerPickResponse{AuthID: account, Handled: true}
+	prefer := headers.Get(headerPrefer)
+	account, bound := p.agents.Bound(key, now, s.AffinityTTL)
+	if !bound || !contains(ids, account) || p.loginFailsOn(account) {
+		var ok bool
+		if account, ok = p.place(ids, prefer, family, now, s); !ok {
+			return SchedulerPickResponse{Handled: false}
+		}
+		bound = false
 	}
-	best, ok := route.Best(p.candidates(ids, family, now), now, s.LimitsOn)
-	if !ok {
-		return SchedulerPickResponse{Handled: false}
+	p.agents.Touch(key, account, family, now)
+	if group := headers.Get(headerGroup); group != "" && (!bound || account == prefer) {
+		p.caches.Hold(account, now, group)
 	}
-	p.agents.Touch(key, best.ID, family, now)
+	p.caches.Hold(account, now, strings.Fields(headers.Get(headerPrompts))...)
+	p.caches.Forget(now, s.AffinityTTL, cachesKept)
 	p.host.spawn(func() { p.changed(false) })
-	return SchedulerPickResponse{AuthID: best.ID, Handled: true}
+	return SchedulerPickResponse{AuthID: account, Handled: true}
+}
+
+// place picks a new agent's account: the one that holds its prompt while
+// that account takes agents under its limit, as inference gateways send a
+// request to the server that holds its cached prefix, else the account the
+// pool's shares pick.
+func (p *Plugin) place(ids []string, prefer string, family model.Family, now time.Time, s model.Settings) (string, bool) {
+	cands := p.candidates(ids, family, now)
+	for _, c := range cands {
+		if c.ID == prefer && c.Room(s.LimitsOn, now) {
+			return c.ID, true
+		}
+	}
+	best, ok := route.Best(cands, now, s.LimitsOn)
+	return best.ID, ok
 }
 
 func governs(req SchedulerPickRequest) bool {
