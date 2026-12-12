@@ -172,6 +172,18 @@ func TestACacheKeyPlacesANewConversationOnTheAccountThatHoldsIt(t *testing.T) {
 	}
 }
 
+func TestACacheKeyThatArrivesAfterTheFirstRequestStaysWithItsSession(t *testing.T) {
+	p := newTestPlugin(t, enabled)
+	send(t, p, "r0", "s0", "", "claude-opus-5-5", []string{"roomy"}, weekly(0.1, 6*24*time.Hour), 200)
+	send(t, p, "r1", "parent", "", "claude-opus-5-5", []string{"busy"}, weekly(0.7, 6*24*time.Hour), 200)
+	cacheKeyFilter(t, p, "parent", "child")
+	send(t, p, "r2", "parent", "", "claude-opus-5-5", []string{"roomy", "busy"}, nil, 200)
+
+	if got, _ := send(t, p, "r3", "child", "", "claude-opus-5-5", []string{"roomy", "busy"}, nil, 200); got != "busy" {
+		t.Fatalf("the child went to %s, want busy, where the parent that sends the key runs", got)
+	}
+}
+
 func TestEveryConversationThatSharesACacheKeyCountsAsItsOwnAgent(t *testing.T) {
 	p := newTestPlugin(t, enabled)
 	var sessions []string

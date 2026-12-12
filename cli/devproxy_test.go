@@ -141,6 +141,25 @@ func TestDevProxyForksGoToTheAccountThatCachedTheirConversation(t *testing.T) {
 	}
 }
 
+func TestDevProxyAFilterCacheKeyStartsEveryChildOnItsParentsAccount(t *testing.T) {
+	devOnly(t)
+	run := rand.Int()
+	filter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"headers": map[string]any{"x-oneclaude-cache-key": fmt.Sprintf("family-%d", run)}})
+	}))
+	defer filter.Close()
+	parentID := fmt.Sprintf("kparent-%d", run)
+	devRecord(t, parentID, map[string]any{"name": "dev", "url": filter.URL})
+	parent := devServedBy(t, parentID, `[{"role":"user","content":"start"}]`)
+	for i := 0; i < 6; i++ {
+		child := fmt.Sprintf("kchild-%d-%d", run, i)
+		devRecord(t, child, map[string]any{"name": "dev", "url": filter.URL})
+		if got := devServedBy(t, child, fmt.Sprintf(`[{"role":"user","content":"child %d"}]`, i)); got != parent {
+			t.Fatalf("child %d went to %s, want %s, where its parent runs", i, got, parent)
+		}
+	}
+}
+
 func TestDevProxyAConversationStaysOnOneAccount(t *testing.T) {
 	devOnly(t)
 	session := fmt.Sprintf("stick-%d", rand.Int())

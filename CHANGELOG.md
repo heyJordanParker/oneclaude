@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.1]
+
+### Fixed
+- A session that starts sending a filter's `x-oneclaude-cache-key` after its first request now holds the key, so the sessions that share it start on its account. Before, the first new session with the key took it to whichever account the shares picked.
+
 ## [0.13.0]
 
 ### Added

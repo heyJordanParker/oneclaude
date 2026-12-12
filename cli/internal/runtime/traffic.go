@@ -238,7 +238,7 @@ func (p *Plugin) pick(req SchedulerPickRequest) SchedulerPickResponse {
 		bound = false
 	}
 	p.agents.Touch(key, account, family, now)
-	if group := headers.Get(headerGroup); group != "" && (!bound || account == prefer) {
+	if group := headers.Get(headerGroup); group != "" && (!bound || prefer == "" || account == prefer) {
 		p.caches.Hold(account, now, group)
 	}
 	p.caches.Hold(account, now, strings.Fields(headers.Get(headerPrompts))...)
