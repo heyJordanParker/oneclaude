@@ -1,4 +1,5 @@
 import { LOCAL_POOL, type Problem, type Reading, type Shown } from './status.js'
+import type { OneclaudeFilter } from '../types/index.js'
 import type { Breakdown, Period, Units, UsageTable } from './usage.js'
 
 // UsageView is what the Usage table shows: its period, its breakdown, and
@@ -24,8 +25,10 @@ export type OneclaudeState = {
     resetting: string | null
     keyAnswer: 'saved' | 'wrong' | 'unanswered' | null
   }
+  session: { filters: readonly OneclaudeFilter[] }
 }
 
 export const initialState: OneclaudeState = {
   memory: { pool: LOCAL_POOL, reading: null, problem: null, isOpen: false, shown: {}, usage: { period: 'month', by: 'account', units: 'cost' }, table: null, isConfirming: false, resetting: null, keyAnswer: null },
+  session: { filters: [] },
 }

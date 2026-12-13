@@ -2,6 +2,15 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.2]
+
+### Fixed
+- A session keeps its filters when oneclaude restarts, its mods reload, or it resumes. Before, a restart of oneclaude dropped every filter in the session until its mod added it again. A filter whose mod no longer runs still leaves the pool.
+- An idle session no longer redraws its conversation each time the pool status updates by less than an eighth of a bar cell.
+
+### Changed
+- oneclaude runs on @cmodjs/core 20.16.3.
+
 ## [0.13.1]
 
 ### Fixed
