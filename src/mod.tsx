@@ -48,6 +48,8 @@ export const oneclaude = defineMod({
   installer: [askKey],
 
   async setup(mod) {
+    mod.state.memory.reading ??= mod.state.global.reading
+    mod.state.memory.line = lineOf(mod.state.memory.reading, null, undefined)
     const view = mod.views.add(accountsView)
     // showLine works out what the pool line draws, and assigns it only when it
     // changed, so a status that moves nothing the line shows redraws nothing.

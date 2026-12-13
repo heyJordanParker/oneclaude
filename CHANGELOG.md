@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.6]
+
+### Fixed
+- The pool line holds the last saved status before oneclaude adds anything else at its start, so its very first draw shows numbers.
+
 ## [0.13.5]
 
 ### Fixed
