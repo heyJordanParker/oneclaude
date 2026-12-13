@@ -217,22 +217,11 @@ export async function readBlocks(mod: Mod<OneclaudeState>, key: string): Promise
 }
 
 const BLOCKS = 'blocks.json'
-const STATUS = 'status.json'
 
 // lastBlocks is the last reading of the proxy's blocks any session made, with
 // the pool's blocks change it was taken at.
 async function lastBlocks(mod: Mod<OneclaudeState>): Promise<{ readonly change?: number; readonly blocks: Blocks } | undefined> {
   return fs.read(`${mod.dataFolder}/${BLOCKS}`).then((text) => JSON.parse(text) as { readonly change?: number; readonly blocks: Blocks }).catch(() => undefined)
-}
-
-export async function shareStatus(mod: Mod<OneclaudeState>, status: Status): Promise<void> {
-  await fs.write(`${mod.dataFolder}/${STATUS}`, JSON.stringify(status)).catch((error: unknown) => mod.log(`oneclaude could not share the pool's status with the other sessions: ${String(error)}`))
-}
-
-export async function sharedReading(mod: Mod<OneclaudeState>): Promise<Reading | null> {
-  const status = await fs.read(`${mod.dataFolder}/${STATUS}`).then((text) => JSON.parse(text) as Status).catch(() => null)
-  if (status === null) return null
-  return { status, blocks: (await lastBlocks(mod))?.blocks ?? {} }
 }
 
 // sharedBlocks is the proxy's blocks as of the pool's blocks change: the

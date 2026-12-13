@@ -77,6 +77,8 @@ Only the proxy knows its blocks, and the proxy checks the management key with bc
 
 ## How the mod follows the pool
 
+A session draws the pool line from the last status any session showed, which cmod keeps in the mod's saved state, so the line shows its numbers in the first draw, before the pool answers. The first answer replaces them within a second.
+
 The plugin counts each change to what its status says, leaving out what only the clock moves. Each session asks for `status.json?after=<the change it drew>`, and the plugin holds the ask until the next change, so every open session draws it within a second. With no change, the plugin answers after 20 seconds anyway, with the status as it is, and every answer says by when the next one comes at the latest, 25 seconds, under the 30 seconds Claude Code gives a mod's request. A pool that sends nothing by then shows `pool unreachable` until it answers. An ask that fails is asked again after 1, 2, 4, 8, then every 16 seconds, as cmod restarts a program. A plugin of oneclaude 0.9.3 or earlier answers at once, so the mod asks it again a second after each answer, as it does a plugin that is handing over to its next version.
 
 Each session sends its record on its own, one post at a time, and a record the pool didn't take goes again at the next status the pool answers. A session `/clear` starts never waits on a post of the session before it.

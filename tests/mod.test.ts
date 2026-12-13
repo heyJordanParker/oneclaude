@@ -5,7 +5,8 @@ import { drawWith, forClaudeCode } from '../node_modules/@cmodjs/core/ui/element
 import { poolBar } from '../src/components/pool-bar.js'
 import { calendarOf } from '../src/components/weekly-resets.js'
 import { oneclaude, RETRY_MS } from '../src/mod.js'
-import { BAR_WIDTH, CAP_LEFT, CAP_RIGHT, clockOf, evenOf, glide, LOCAL_POOL, momentOf, paceState, troublesOf, until, type Shown, type Status } from '../src/status.js'
+import { BAR_WIDTH, CAP_LEFT, CAP_RIGHT, clockOf, evenOf, glide, LOCAL_POOL, momentOf, paceState, troublesOf, until, type Blocks, type Shown, type Status } from '../src/status.js'
+import type { OneclaudeState } from '../src/state.js'
 import { dailyChart, GUTTER, money, tokenCount, usageLayout, type TableLine, type Tokens, type UsageRow, type UsageTable } from '../src/usage.js'
 
 const now = '2026-10-15T16:00:00Z'
@@ -108,8 +109,6 @@ test('the hint line says when the status cannot be read', async () => {
   expect(await hintLines(answering({ text: '<html>' }))).toContain('oneclaude: status unreadable')
 })
 
-const STATUS_FILE = '/test/home/.local/share/cmod/data/oneclaude/status.json'
-
 const since = `pool unreachable since ${momentOf(now, new Date().toISOString())}`
 
 const answered = (text: object): HttpResponse => ({ status: 200, ok: true, headers: {}, text: JSON.stringify(text) })
@@ -126,8 +125,8 @@ const REDRAW_GAP_MS = 100
 // named, and timers the length of each wait the mod started on its clock.
 // lapse ends every wait of ms. cmod's own gap between two redraws of the mod,
 // REDRAW_GAP_MS, ends at once, so the line shows each change as it lands.
-function pooled(answer: Status | Error | Promise<HttpResponse>, options: { readonly files?: Record<string, string>; readonly other?: (url: string, init?: HttpOptions) => HttpResponse | Promise<HttpResponse> } = {}) {
-  const tested = testMod(oneclaude, { files: options.files ?? {} })
+function pooled(answer: Status | Error | Promise<HttpResponse>, options: { readonly files?: Record<string, string>; readonly state?: { readonly global: OneclaudeState['global'] }; readonly other?: (url: string, init?: HttpOptions) => HttpResponse | Promise<HttpResponse> } = {}) {
+  const tested = testMod(oneclaude, { files: options.files ?? {}, ...(options.state === undefined ? {} : { state: options.state }) })
   const waits: { readonly ms: number; readonly fn: () => unknown }[] = []
   const held: ((response: HttpResponse) => void)[] = []
   const pool = {
@@ -265,8 +264,7 @@ test('a status still on its way holds back nothing: the Accounts page opens with
 test('a session that starts while the pool doesn\'t answer shows the last status any session read, and warns', async () => {
   const { tested: first } = pooled(status)
   await hintLines(first)
-  const shared = first.calls.filter(({ call, args }) => call === 'fs.write' && args[0] === STATUS_FILE).at(-1)?.args[1] as string
-  const tested = testMod(oneclaude, { files: { [STATUS_FILE]: shared } })
+  const tested = testMod(oneclaude, { state: { global: first.state.global } })
   tested.fakes.http.fetch = async () => {
     throw new Error('connection refused')
   }
@@ -652,7 +650,8 @@ test('a failed read of the proxy\'s blocks keeps the last blocks, in this sessio
   for (const failure of failures) {
     let reads = 0
     const { tested, pool } = pooled({ ...following, blocks_change: 2, reads_blocks: true }, {
-      files: { ...stored('oneclaude'), [STATUS_FILE]: JSON.stringify(following), [BLOCKS_FILE]: blocksFile(1) },
+      files: { ...stored('oneclaude'), [BLOCKS_FILE]: blocksFile(1) },
+      state: { global: { reading: { status: following, blocks: (JSON.parse(blocksFile(1)) as { readonly blocks: Blocks }).blocks } } },
       other: (url) => {
         if (!url.endsWith('/auth-files')) return { status: 200, ok: true, headers: {}, text: '{"status":"ok"}' }
         reads++
