@@ -7646,7 +7646,7 @@ function oneLine(error) {
   return messageOf(error).replace(/\s*\n\s*/g, " ");
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Dcqyq6/release/src/status.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/status.ts
 var LOCAL_POOL = "http://127.0.0.1:8317";
 async function baseUrlOf() {
   const env = (await settings.user.read())["env"];
@@ -7923,7 +7923,7 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Dcqyq6/release/src/components/pool-bar.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/components/pool-bar.tsx
 var STEPS = BAR_WIDTH * 8;
 var stepped = (share) => Math.round(share * STEPS) / STEPS;
 function steppedBar(shown) {
@@ -7949,7 +7949,7 @@ function drawCells(cells) {
   }, cell.text));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Dcqyq6/release/src/components/pool-line.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/components/pool-line.tsx
 var PACE_COLORS = {
   on: undefined,
   under: "success",
@@ -7991,10 +7991,11 @@ function shownAhead(ahead) {
   const points = Math.round(ahead * 100) / 100;
   return paceState(points) === paceState(ahead) ? points : ahead;
 }
-function lineOf(reading, problem, shown) {
-  if (reading === null)
+function lineOf(reading, problem, shown, now = reading?.status.now) {
+  if (reading === null || now === undefined)
     return { kind: "waiting", problem };
-  const { pool, now } = reading.status;
+  const status = { ...reading.status, now };
+  const { pool } = status;
   const facts = pool.known === 0 ? ["reading accounts", plural(pool.agents, "agent")] : [
     percent(pool.used),
     ...pool.pace === undefined ? [] : [{ ahead: shownAhead(pool.pace) }],
@@ -8005,8 +8006,8 @@ function lineOf(reading, problem, shown) {
     kind: "pool",
     bar: steppedBar(shown ?? { used: pool.used, pace: pool.even }),
     facts,
-    ...problem === null ? {} : { warning: warningOf(problem, reading.status) },
-    troubles: troublesOf(reading.status, reading.blocks).map(({ key, text }) => ({ key, text }))
+    ...problem === null ? {} : { warning: warningOf(problem, status) },
+    troubles: troublesOf(status, reading.blocks).map(({ key, text }) => ({ key, text }))
   };
 }
 function PoolLine({ line, isOpen, onToggle, onTrouble }) {
@@ -8047,7 +8048,7 @@ function PoolLine({ line, isOpen, onToggle, onTrouble }) {
   }))));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Dcqyq6/release/src/components/weekly-resets.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/components/weekly-resets.tsx
 var DAYS = 8;
 var HOUR_MS = 60 * 60 * 1000;
 var DAY_MS = 24 * HOUR_MS;
@@ -8135,7 +8136,7 @@ function WeeklyResets({ calendar, width }) {
   ]));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Dcqyq6/release/src/usage.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/usage.ts
 var PERIODS = [["quarter", "90 days"], ["month", "30 days"], ["week", "7 days"], ["yesterday", "Yesterday"], ["today", "Today"]];
 var BREAKDOWNS = [["account", "Account"], ["model", "Model"], ["agent", "Agent"], ["project", "Project"], ["time", "Time"]];
 var UNITS = [["cost", "Cost"], ["tokens", "Tokens"]];
@@ -8247,7 +8248,7 @@ function optimizePrompt(pool, agents, projects, models) {
 `);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Dcqyq6/release/src/views/accounts.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/views/accounts.tsx
 var COMBINED = "Combined usage";
 var GAP2 = 2;
 var INSET = 3;
@@ -8744,7 +8745,7 @@ function LogSection({ log }) {
   ]);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Dcqyq6/release/src/record.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/record.ts
 function checked(input) {
   const { name, url, responses, timeoutSeconds, failOpen, observabilityMode } = input;
   if (typeof name !== "string" || name === "")
@@ -8829,14 +8830,14 @@ function recordOf2(mod) {
   };
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Dcqyq6/release/src/state.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/state.ts
 var initialState = {
   memory: { pool: LOCAL_POOL, reading: null, problem: null, line: { kind: "waiting", problem: null }, isOpen: false, shown: {}, usage: { period: "month", by: "account", units: "cost" }, table: null, isConfirming: false, resetting: null, keyAnswer: null },
   session: { filters: [] },
   global: { reading: null }
 };
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Dcqyq6/release/src/mod.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/mod.tsx
 var RETRY_MS = [1000, 2000, 4000, 8000, 16000];
 async function checkKey(mod, key) {
   mod.state.memory.pool = await poolOf();
@@ -8866,6 +8867,7 @@ var askKey = {
   }, "The proxy at ", mod.state.memory.pool, " didn't answer.") : /* @__PURE__ */ h(Text, null, "")),
   isDone: async (mod) => await keyOf(mod) !== undefined
 };
+var MINUTE_MS = 60000;
 var oneclaude = defineMod({
   name: "oneclaude",
   state: initialState,
@@ -8874,15 +8876,20 @@ var oneclaude = defineMod({
     mod.state.memory.reading ??= mod.state.global.reading;
     mod.state.memory.line = lineOf(mod.state.memory.reading, null, undefined);
     const view = mod.views.add(accountsView);
+    let received = Date.now();
+    const nowOf = (reading) => reading === null ? undefined : new Date(Date.parse(reading.status.now) + Date.now() - received).toISOString();
     const showLine = () => {
       const { reading, problem, shown } = mod.state.memory;
-      const line = lineOf(reading, problem, shown[LINE]);
+      const line = lineOf(reading, problem, shown[LINE], nowOf(reading));
       if (JSON.stringify(line) !== JSON.stringify(mod.state.memory.line))
         mod.state.memory.line = line;
     };
     const keep = (reading) => {
+      if (mod.state.memory.reading?.status !== reading.status)
+        received = Date.now();
       mod.state.memory.reading = reading;
-      if (JSON.stringify(lineOf(reading, null, undefined)) !== JSON.stringify(lineOf(mod.state.global.reading, null, undefined)))
+      const saved = mod.state.global.reading;
+      if (saved === null || saved.status.change !== reading.status.change || saved.status.change === undefined || JSON.stringify(saved.blocks) !== JSON.stringify(reading.blocks))
         mod.state.global.reading = reading;
     };
     let frames;
@@ -8996,6 +9003,13 @@ var oneclaude = defineMod({
           continue;
         }
         failures = 0;
+        if (after !== undefined && status.change === after) {
+          if (mod.state.memory.problem !== null) {
+            mod.state.memory.problem = null;
+            showLine();
+          }
+          continue;
+        }
         after = status.change;
         draw(status);
         if (after === undefined)
@@ -9049,6 +9063,7 @@ var oneclaude = defineMod({
     sessions.current.onSessionStart({ source: /^(clear|resume|fork)$/ }, start);
     sessions.current.onCwdChange(() => void record.send());
     start();
+    mod.every(MINUTE_MS, showLine);
     follow();
     return {
       addFilter: (input) => record.addFilter(input),
@@ -9057,7 +9072,7 @@ var oneclaude = defineMod({
   }
 });
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Dcqyq6/release/hooks/register.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, oneclaude, options);
 }

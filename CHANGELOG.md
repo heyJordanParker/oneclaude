@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.8]
+
+### Fixed
+- An idle session spends almost no CPU on oneclaude: the pool's keep-alive answers no longer redraw the line, save the status, or resend the session record. The refill countdown still ticks once a minute.
+
 ## [0.13.7]
 
 ### Fixed
