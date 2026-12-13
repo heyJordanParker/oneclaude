@@ -1,4 +1,4 @@
-import { sessions, type Mod } from '../node_modules/@cmodjs/core/mod.js'
+import { mods, sessions, type Mod } from '../node_modules/@cmodjs/core/mod.js'
 import type { OneclaudeFilter } from '../types/index.js'
 import type { OneclaudeState } from './state.js'
 import { keyOf, manage } from './status.js'
@@ -35,8 +35,9 @@ function checked(input: OneclaudeFilter): OneclaudeFilter {
 // it starts.
 type Line = { readonly session: string; last: Promise<string | undefined>; next?: Promise<string | undefined> }
 
-// recordOf starts the session with no filters, as cmod takes back what a mod
-// adds when it stops, so a mod that is gone leaves no filter behind. Each
+// recordOf keeps the session's filters in its session state, so they outlast
+// a restart of oneclaude, and posts only the filters whose mod still runs, so
+// a mod that is gone leaves no filter behind. Each
 // send posts the whole record as it is, so the pool keeps the newest, one
 // post at a time per session, and a new session's record never waits on an
 // older session's post. It posts nothing when the pool already took that
@@ -44,7 +45,7 @@ type Line = { readonly session: string; last: Promise<string | undefined>; next?
 // status the pool answers makes. The plugin keeps the agents of the records
 // before, and a refusal is logged.
 export function recordOf(mod: Mod<OneclaudeState>): SessionRecord {
-  let filters: readonly OneclaudeFilter[] = []
+  let filters = mod.state.session.filters
   let agents: Readonly<Record<string, string>> = {}
   let taken: string | undefined
   let line: Line = { session: '', last: Promise.resolve(undefined) }
@@ -52,7 +53,8 @@ export function recordOf(mod: Mod<OneclaudeState>): SessionRecord {
   const post = async (session: string): Promise<string | undefined> => {
     const key = await keyOf(mod)
     if (key === undefined) return undefined
-    const body = JSON.stringify({ session, project: sessions.current.project, agents, filters })
+    const running = await Promise.all(filters.map((filter) => mods.isLoaded(filter.name)))
+    const body = JSON.stringify({ session, project: sessions.current.project, agents, filters: filters.filter((_, at) => running[at]) })
     const sent = `${mod.state.memory.pool} ${body}`
     if (sent === taken) return undefined
     const response = await manage(mod, key, '/plugins/oneclaude/session', { method: 'POST', body })
@@ -85,6 +87,7 @@ export function recordOf(mod: Mod<OneclaudeState>): SessionRecord {
       filters = before
       throw new Error(refusal)
     }
+    mod.state.session.filters = filters
   }
 
   return {

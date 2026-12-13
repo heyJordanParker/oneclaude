@@ -198,7 +198,7 @@ export const oneclaude = defineMod({
       description: 'Show every Claude account: combined usage, pace, agents and the log',
       reply: toggle,
     }))
-    sessions.current.onTaskStart((task) => {
+    sessions.current.onSubagentStart((task) => {
       if (task.owner.agentType !== undefined) void record.addAgent(task.id, task.owner.agentType)
     })
     // start begins each session the mod runs in: this one, and each one
