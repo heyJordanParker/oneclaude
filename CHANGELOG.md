@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.5]
+
+### Fixed
+- Opening or closing the Accounts page is the only thing that redraws the pool line's toggle. Before, each status the pool sent set it again.
+
 ## [0.13.4]
 
 ### Fixed
