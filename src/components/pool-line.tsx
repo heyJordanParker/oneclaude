@@ -50,9 +50,10 @@ function shownAhead(ahead: number): number {
   return paceState(points) === paceState(ahead) ? points : ahead
 }
 
-export function lineOf(reading: Reading | null, problem: Problem | null, shown: Shown | undefined): Line {
-  if (reading === null) return { kind: 'waiting', problem }
-  const { pool, now } = reading.status
+export function lineOf(reading: Reading | null, problem: Problem | null, shown: Shown | undefined, now: string | undefined = reading?.status.now): Line {
+  if (reading === null || now === undefined) return { kind: 'waiting', problem }
+  const status = { ...reading.status, now }
+  const { pool } = status
   const facts: Fact[] = pool.known === 0
     ? ['reading accounts', plural(pool.agents, 'agent')]
     : [
@@ -65,8 +66,8 @@ export function lineOf(reading: Reading | null, problem: Problem | null, shown: 
     kind: 'pool',
     bar: steppedBar(shown ?? { used: pool.used, pace: pool.even }),
     facts,
-    ...(problem === null ? {} : { warning: warningOf(problem, reading.status) }),
-    troubles: troublesOf(reading.status, reading.blocks).map(({ key, text }) => ({ key, text })),
+    ...(problem === null ? {} : { warning: warningOf(problem, status) }),
+    troubles: troublesOf(status, reading.blocks).map(({ key, text }) => ({ key, text })),
   }
 }
 

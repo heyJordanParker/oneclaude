@@ -42,6 +42,8 @@ export const askKey: Step<OneclaudeState> = {
   isDone: async (mod) => (await keyOf(mod)) !== undefined,
 }
 
+const MINUTE_MS = 60_000
+
 export const oneclaude = defineMod({
   name: 'oneclaude',
   state: initialState,
@@ -53,14 +55,18 @@ export const oneclaude = defineMod({
     const view = mod.views.add(accountsView)
     // showLine works out what the pool line draws, and assigns it only when it
     // changed, so a status that moves nothing the line shows redraws nothing.
+    let received = Date.now()
+    const nowOf = (reading: Reading | null): string | undefined => reading === null ? undefined : new Date(Date.parse(reading.status.now) + Date.now() - received).toISOString()
     const showLine = (): void => {
       const { reading, problem, shown } = mod.state.memory
-      const line = lineOf(reading, problem, shown[LINE])
+      const line = lineOf(reading, problem, shown[LINE], nowOf(reading))
       if (JSON.stringify(line) !== JSON.stringify(mod.state.memory.line)) mod.state.memory.line = line
     }
     const keep = (reading: Reading): void => {
+      if (mod.state.memory.reading?.status !== reading.status) received = Date.now()
       mod.state.memory.reading = reading
-      if (JSON.stringify(lineOf(reading, null, undefined)) !== JSON.stringify(lineOf(mod.state.global.reading, null, undefined))) mod.state.global.reading = reading
+      const saved = mod.state.global.reading
+      if (saved === null || saved.status.change !== reading.status.change || saved.status.change === undefined || JSON.stringify(saved.blocks) !== JSON.stringify(reading.blocks)) mod.state.global.reading = reading
     }
     let frames: Timer | undefined
     const settle = (): void => {
@@ -182,6 +188,13 @@ export const oneclaude = defineMod({
           continue
         }
         failures = 0
+        if (after !== undefined && status.change === after) {
+          if (mod.state.memory.problem !== null) {
+            mod.state.memory.problem = null
+            showLine()
+          }
+          continue
+        }
         after = status.change
         draw(status)
         if (after === undefined) await pause(RETRY_MS[0]!)
@@ -231,6 +244,7 @@ export const oneclaude = defineMod({
     sessions.current.onSessionStart({ source: /^(clear|resume|fork)$/ }, start)
     sessions.current.onCwdChange(() => void record.send())
     start()
+    mod.every(MINUTE_MS, showLine)
     void follow()
     return {
       addFilter: (input: OneclaudeFilter) => record.addFilter(input),

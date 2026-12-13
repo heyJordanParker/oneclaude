@@ -1214,3 +1214,31 @@ test('a status that moves nothing the pool line shows leaves the line as it was,
   await tested.settle()
   expect(tested.state.memory.line).not.toBe(before)
 })
+
+test('a pool that answers with the same change draws nothing and writes nothing', async () => {
+  const records: string[] = []
+  const { tested, pool } = pooled(following, {
+    files: stored('oneclaude'),
+    other: (url, init) => {
+      if (url.endsWith('/session')) records.push(textOf(init?.body ?? ''))
+      return { status: 200, ok: true, headers: {}, text: '{"files":[]}' }
+    },
+  })
+  const line = await hintLines(tested)
+  const saved = tested.state.global.reading
+  const read = tested.fakes.fs.read!
+  let keyReads = 0
+  tested.fakes.fs.read = async (path, ...rest) => {
+    if (path === KEY_FILE) keyReads++
+    return read(path, ...rest)
+  }
+  const posted = records.length
+  for (let answer = 0; answer < 6; answer++) {
+    pool.change({ ...following, now: `2026-10-15T15:3${answer}:00Z` })
+    await hintLines(tested)
+  }
+  expect(tested.state.global.reading).toBe(saved)
+  expect(records.length).toBe(posted)
+  expect(keyReads).toBe(0)
+  expect(await hintLines(tested)).toBe(line)
+})
