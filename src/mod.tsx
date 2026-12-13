@@ -6,7 +6,7 @@ import { lineOf, PoolLine } from './components/pool-line.js'
 import { accountsView, showUsage } from './views/accounts.js'
 import { recordOf } from './record.js'
 import { initialState, type OneclaudeState } from './state.js'
-import { barsOf, baseUrlOf, FRAME_MS, glide, keyOf, LINE, LOCAL_POOL, poolOf, read, saveKey, sharedBlocks, type Blocks, type Shown, type Status } from './status.js'
+import { barsOf, baseUrlOf, FRAME_MS, glide, keyOf, LINE, LOCAL_POOL, poolOf, read, saveKey, sharedBlocks, type Blocks, type Reading, type Shown, type Status } from './status.js'
 
 // RETRY_MS are the waits before the mod asks a pool that failed it again,
 // doubling from 1 to 16 seconds, as cmod restarts a program, then 16 seconds
@@ -57,6 +57,10 @@ export const oneclaude = defineMod({
       const { reading, problem, shown } = mod.state.memory
       const line = lineOf(reading, problem, shown[LINE])
       if (JSON.stringify(line) !== JSON.stringify(mod.state.memory.line)) mod.state.memory.line = line
+    }
+    const keep = (reading: Reading): void => {
+      mod.state.memory.reading = reading
+      if (JSON.stringify(lineOf(reading, null, undefined)) !== JSON.stringify(lineOf(mod.state.global.reading, null, undefined))) mod.state.global.reading = reading
     }
     let frames: Timer | undefined
     const settle = (): void => {
@@ -109,7 +113,7 @@ export const oneclaude = defineMod({
           const blocks = await sharedBlocks(mod, wanted.change, wanted.isReader)
           if (blocks === undefined) return
           const reading = mod.state.memory.reading
-          if (reading !== null) mod.state.memory.reading = mod.state.global.reading = { ...reading, blocks }
+          if (reading !== null) keep({ ...reading, blocks })
           showLine()
           blocksShown = { change: wanted.change, blocks }
         }
@@ -124,7 +128,7 @@ export const oneclaude = defineMod({
     // pool lacks.
     const draw = (status: Status): void => {
       mod.state.memory.problem = null
-      mod.state.memory.reading = mod.state.global.reading = { status, blocks: blocksShown?.blocks ?? mod.state.memory.reading?.blocks ?? {} }
+      keep({ status, blocks: blocksShown?.blocks ?? mod.state.memory.reading?.blocks ?? {} })
       showLine()
       animate()
       void showBlocks(status)

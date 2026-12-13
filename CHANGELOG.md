@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.7]
+
+### Fixed
+- Sessions save the last pool status for the next start only when what the pool line shows changes, so they no longer fight over the saved file.
+
 ## [0.13.6]
 
 ### Fixed
