@@ -11,6 +11,12 @@ const STEPS = BAR_WIDTH * 8
 
 const stepped = (share: number): number => Math.round(share * STEPS) / STEPS
 
+// steppedBar is the bar as poolBar draws it, so a Line holds only what shows.
+export function steppedBar(shown: Shown): Shown {
+  const used = stepped(shown.used)
+  return { used: (used >= NEARLY_EMPTY) === (shown.used >= NEARLY_EMPTY) ? used : shown.used, pace: stepped(shown.pace) }
+}
+
 export function poolBar(shown: Shown): JSX.Element {
   const used = stepped(shown.used)
   const pace = stepped(shown.pace)

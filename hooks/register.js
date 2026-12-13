@@ -7646,7 +7646,7 @@ function oneLine(error) {
   return messageOf(error).replace(/\s*\n\s*/g, " ");
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/status.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JwZhyb/release/src/status.ts
 var LOCAL_POOL = "http://127.0.0.1:8317";
 async function baseUrlOf() {
   const env = (await settings.user.read())["env"];
@@ -7923,9 +7923,13 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/components/pool-bar.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JwZhyb/release/src/components/pool-bar.tsx
 var STEPS = BAR_WIDTH * 8;
 var stepped = (share) => Math.round(share * STEPS) / STEPS;
+function steppedBar(shown) {
+  const used = stepped(shown.used);
+  return { used: used >= NEARLY_EMPTY === shown.used >= NEARLY_EMPTY ? used : shown.used, pace: stepped(shown.pace) };
+}
 function poolBar(shown) {
   const used = stepped(shown.used);
   const pace = stepped(shown.pace);
@@ -7945,7 +7949,7 @@ function drawCells(cells) {
   }, cell.text));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/components/pool-line.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JwZhyb/release/src/components/pool-line.tsx
 var PACE_COLORS = {
   on: undefined,
   under: "success",
@@ -7983,34 +7987,49 @@ function Facts({ facts, color, wrap = "wrap" }) {
     wrap
   }, parts);
 }
-function PoolLine({ reading, problem, shown, isOpen, onToggle, onTrouble }) {
+function shownAhead(ahead) {
+  const points = Math.round(ahead * 100) / 100;
+  return paceState(points) === paceState(ahead) ? points : ahead;
+}
+function lineOf(reading, problem, shown) {
   if (reading === null)
-    return problem === null ? /* @__PURE__ */ h(Text, {
-      dimColor: true
-    }, "oneclaude: reading the pool") : /* @__PURE__ */ h(Text, {
-      color: "warning"
-    }, `oneclaude: ${PROBLEMS[problem]}`);
+    return { kind: "waiting", problem };
   const { pool, now } = reading.status;
   const facts = pool.known === 0 ? ["reading accounts", plural(pool.agents, "agent")] : [
     percent(pool.used),
-    ...pool.pace === undefined ? [] : [{ ahead: pool.pace }],
+    ...pool.pace === undefined ? [] : [{ ahead: shownAhead(pool.pace) }],
     ...pool.next_refill === undefined ? [] : [`next refill in ${until(pool.next_refill, now)}`],
     plural(pool.agents, "agent")
   ];
+  return {
+    kind: "pool",
+    bar: steppedBar(shown ?? { used: pool.used, pace: pool.even }),
+    facts,
+    ...problem === null ? {} : { warning: warningOf(problem, reading.status) },
+    troubles: troublesOf(reading.status, reading.blocks).map(({ key, text }) => ({ key, text }))
+  };
+}
+function PoolLine({ line, isOpen, onToggle, onTrouble }) {
+  if (line.kind === "waiting")
+    return line.problem === null ? /* @__PURE__ */ h(Text, {
+      dimColor: true
+    }, "oneclaude: reading the pool") : /* @__PURE__ */ h(Text, {
+      color: "warning"
+    }, `oneclaude: ${PROBLEMS[line.problem]}`);
   return /* @__PURE__ */ h(Box, {
     gap: 2
   }, /* @__PURE__ */ h(Box, {
     flexShrink: 0
-  }, poolBar(shown ?? { used: pool.used, pace: pool.even })), /* @__PURE__ */ h(Box, {
+  }, poolBar(line.bar)), /* @__PURE__ */ h(Box, {
     gap: 1
   }, /* @__PURE__ */ h(Facts, {
-    facts,
+    facts: line.facts,
     wrap: "truncate-end"
-  }), problem === null ? null : /* @__PURE__ */ h(Box, {
+  }), line.warning === undefined ? null : /* @__PURE__ */ h(Box, {
     flexShrink: 0
   }, /* @__PURE__ */ h(Text, {
     color: "warning"
-  }, `· ${warningOf(problem, reading.status)}`)), troublesOf(reading.status, reading.blocks).map((trouble) => /* @__PURE__ */ h(Box, {
+  }, `· ${line.warning}`)), line.troubles.map((trouble) => /* @__PURE__ */ h(Box, {
     flexShrink: 0
   }, /* @__PURE__ */ h(Button, {
     key: `trouble-${trouble.key}`,
@@ -8028,7 +8047,7 @@ function PoolLine({ reading, problem, shown, isOpen, onToggle, onTrouble }) {
   }))));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/components/weekly-resets.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JwZhyb/release/src/components/weekly-resets.tsx
 var DAYS = 8;
 var HOUR_MS = 60 * 60 * 1000;
 var DAY_MS = 24 * HOUR_MS;
@@ -8116,7 +8135,7 @@ function WeeklyResets({ calendar, width }) {
   ]));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/usage.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JwZhyb/release/src/usage.ts
 var PERIODS = [["quarter", "90 days"], ["month", "30 days"], ["week", "7 days"], ["yesterday", "Yesterday"], ["today", "Today"]];
 var BREAKDOWNS = [["account", "Account"], ["model", "Model"], ["agent", "Agent"], ["project", "Project"], ["time", "Time"]];
 var UNITS = [["cost", "Cost"], ["tokens", "Tokens"]];
@@ -8228,7 +8247,7 @@ function optimizePrompt(pool, agents, projects, models) {
 `);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/views/accounts.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JwZhyb/release/src/views/accounts.tsx
 var COMBINED = "Combined usage";
 var GAP2 = 2;
 var INSET = 3;
@@ -8725,7 +8744,7 @@ function LogSection({ log }) {
   ]);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/record.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JwZhyb/release/src/record.ts
 function checked(input) {
   const { name, url, responses, timeoutSeconds, failOpen, observabilityMode } = input;
   if (typeof name !== "string" || name === "")
@@ -8810,14 +8829,14 @@ function recordOf2(mod) {
   };
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/state.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JwZhyb/release/src/state.ts
 var initialState = {
-  memory: { pool: LOCAL_POOL, reading: null, problem: null, isOpen: false, shown: {}, usage: { period: "month", by: "account", units: "cost" }, table: null, isConfirming: false, resetting: null, keyAnswer: null },
+  memory: { pool: LOCAL_POOL, reading: null, problem: null, line: { kind: "waiting", problem: null }, isOpen: false, shown: {}, usage: { period: "month", by: "account", units: "cost" }, table: null, isConfirming: false, resetting: null, keyAnswer: null },
   session: { filters: [] },
   global: { reading: null }
 };
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/mod.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JwZhyb/release/src/mod.tsx
 var RETRY_MS = [1000, 2000, 4000, 8000, 16000];
 async function checkKey(mod, key) {
   mod.state.memory.pool = await poolOf();
@@ -8853,6 +8872,12 @@ var oneclaude = defineMod({
   installer: [askKey],
   async setup(mod) {
     const view = mod.views.add(accountsView);
+    const showLine = () => {
+      const { reading, problem, shown } = mod.state.memory;
+      const line = lineOf(reading, problem, shown[LINE]);
+      if (JSON.stringify(line) !== JSON.stringify(mod.state.memory.line))
+        mod.state.memory.line = line;
+    };
     let frames;
     const settle = () => {
       frames?.stop();
@@ -8869,7 +8894,9 @@ var oneclaude = defineMod({
         shown[key] = next;
         isMoving ||= next.used !== target.used || next.pace !== target.pace;
       }
-      mod.state.memory.shown = shown;
+      if (JSON.stringify(shown) !== JSON.stringify(mod.state.memory.shown))
+        mod.state.memory.shown = shown;
+      showLine();
       if (!isMoving)
         settle();
     };
@@ -8903,6 +8930,7 @@ var oneclaude = defineMod({
           const reading = mod.state.memory.reading;
           if (reading !== null)
             mod.state.memory.reading = mod.state.global.reading = { ...reading, blocks };
+          showLine();
           blocksShown = { change: wanted.change, blocks };
         }
       } finally {
@@ -8913,6 +8941,7 @@ var oneclaude = defineMod({
     const draw = (status) => {
       mod.state.memory.problem = null;
       mod.state.memory.reading = mod.state.global.reading = { status, blocks: blocksShown?.blocks ?? mod.state.memory.reading?.blocks ?? {} };
+      showLine();
       animate();
       showBlocks(status);
       record.send();
@@ -8934,12 +8963,14 @@ var oneclaude = defineMod({
       const silence = within === undefined ? undefined : mod.after(within, () => {
         mod.log(`${pool} sent no status within ${within} ms`);
         mod.state.memory.problem = "proxy-down";
+        showLine();
       });
       const answer = await read(pool, after, machineId).finally(() => silence?.stop());
       if (!("problem" in answer))
         return answer.status;
       mod.log(`${pool} brought no status: ${answer.cause}`);
       mod.state.memory.problem = answer.problem;
+      showLine();
       return;
     };
     const pause = (ms) => new Promise((resolve) => void mod.after(ms, resolve));
@@ -8983,9 +9014,7 @@ var oneclaude = defineMod({
       title: "Pool usage",
       areas: [BelowPrompt, Dashboard],
       render: (current) => /* @__PURE__ */ h(PoolLine, {
-        reading: current.state.memory.reading,
-        problem: current.state.memory.problem,
-        shown: current.state.memory.shown[LINE],
+        line: current.state.memory.line,
         isOpen: current.state.memory.isOpen,
         onToggle: toggle,
         onTrouble: showTrouble
@@ -9002,6 +9031,7 @@ var oneclaude = defineMod({
     });
     const start = () => {
       mod.state.memory.reading ??= mod.state.global.reading;
+      showLine();
       poolOf().then((pool) => {
         mod.state.memory.pool = pool;
         return record.send();
@@ -9018,7 +9048,7 @@ var oneclaude = defineMod({
   }
 });
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/hooks/register.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JwZhyb/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, oneclaude, options);
 }
