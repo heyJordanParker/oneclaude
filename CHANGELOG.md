@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.3]
+
+### Fixed
+- The pool line and its Dashboard copy show their numbers as soon as Claude Code draws its other widgets. Before, they stayed empty for up to 3 seconds when several sessions started together.
+
 ## [0.13.2]
 
 ### Fixed

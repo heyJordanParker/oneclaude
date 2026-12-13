@@ -6,7 +6,7 @@ import { PoolLine } from './components/pool-line.js'
 import { accountsView, showUsage } from './views/accounts.js'
 import { recordOf } from './record.js'
 import { initialState, type OneclaudeState } from './state.js'
-import { barsOf, baseUrlOf, FRAME_MS, glide, keyOf, LINE, LOCAL_POOL, poolOf, read, saveKey, sharedBlocks, sharedReading, shareStatus, type Blocks, type Shown, type Status } from './status.js'
+import { barsOf, baseUrlOf, FRAME_MS, glide, keyOf, LINE, LOCAL_POOL, poolOf, read, saveKey, sharedBlocks, type Blocks, type Shown, type Status } from './status.js'
 
 // RETRY_MS are the waits before the mod asks a pool that failed it again,
 // doubling from 1 to 16 seconds, as cmod restarts a program, then 16 seconds
@@ -99,7 +99,7 @@ export const oneclaude = defineMod({
           const blocks = await sharedBlocks(mod, wanted.change, wanted.isReader)
           if (blocks === undefined) return
           const reading = mod.state.memory.reading
-          if (reading !== null) mod.state.memory.reading = { ...reading, blocks }
+          if (reading !== null) mod.state.memory.reading = mod.state.global.reading = { ...reading, blocks }
           blocksShown = { change: wanted.change, blocks }
         }
       } finally {
@@ -113,9 +113,8 @@ export const oneclaude = defineMod({
     // pool lacks.
     const draw = (status: Status): void => {
       mod.state.memory.problem = null
-      mod.state.memory.reading = { status, blocks: blocksShown?.blocks ?? mod.state.memory.reading?.blocks ?? {} }
+      mod.state.memory.reading = mod.state.global.reading = { status, blocks: blocksShown?.blocks ?? mod.state.memory.reading?.blocks ?? {} }
       animate()
-      void shareStatus(mod, status)
       void showBlocks(status)
       void record.send()
       void useProxy()
@@ -133,14 +132,14 @@ export const oneclaude = defineMod({
     // and so does one that sends nothing by the time the last status named,
     // while the ask waits on.
     const ask = async (after: number | undefined): Promise<Status | undefined> => {
-      const pool = await poolOf()
+      const [pool, machineId] = await Promise.all([poolOf(), machine])
       mod.state.memory.pool = pool
       const within = mod.state.memory.reading?.status.answers_within_ms
       const silence = within === undefined ? undefined : mod.after(within, () => {
         mod.log(`${pool} sent no status within ${within} ms`)
         mod.state.memory.problem = 'proxy-down'
       })
-      const answer = await read(pool, after, await machine).finally(() => silence?.stop())
+      const answer = await read(pool, after, machineId).finally(() => silence?.stop())
       if (!('problem' in answer)) return answer.status
       mod.log(`${pool} brought no status: ${answer.cause}`)
       mod.state.memory.problem = answer.problem
@@ -203,15 +202,16 @@ export const oneclaude = defineMod({
     })
     // start begins each session the mod runs in: this one, and each one
     // /clear, /resume or a fork starts, which empty the memory.
-    const start = async (): Promise<void> => {
-      const shared = await sharedReading(mod)
-      mod.state.memory.reading ??= shared
-      mod.state.memory.pool = await poolOf()
-      void record.send()
+    const start = (): void => {
+      mod.state.memory.reading ??= mod.state.global.reading
+      void poolOf().then((pool) => {
+        mod.state.memory.pool = pool
+        return record.send()
+      })
     }
     sessions.current.onSessionStart({ source: /^(clear|resume|fork)$/ }, start)
     sessions.current.onCwdChange(() => void record.send())
-    await start()
+    start()
     void follow()
     return {
       addFilter: (input: OneclaudeFilter) => record.addFilter(input),

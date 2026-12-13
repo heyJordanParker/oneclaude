@@ -7646,7 +7646,7 @@ function oneLine(error) {
   return messageOf(error).replace(/\s*\n\s*/g, " ");
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-8mibbb/release/src/status.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/status.ts
 var LOCAL_POOL = "http://127.0.0.1:8317";
 async function baseUrlOf() {
   const env = (await settings.user.read())["env"];
@@ -7741,20 +7741,10 @@ async function readBlocks(mod, key) {
   return blocks;
 }
 var BLOCKS = "blocks.json";
-var STATUS = "status.json";
 async function lastBlocks(mod) {
   return fs.read(`${mod.dataFolder}/${BLOCKS}`).then((text) => JSON.parse(text)).catch(() => {
     return;
   });
-}
-async function shareStatus(mod, status) {
-  await fs.write(`${mod.dataFolder}/${STATUS}`, JSON.stringify(status)).catch((error) => mod.log(`oneclaude could not share the pool's status with the other sessions: ${String(error)}`));
-}
-async function sharedReading(mod) {
-  const status = await fs.read(`${mod.dataFolder}/${STATUS}`).then((text) => JSON.parse(text)).catch(() => null);
-  if (status === null)
-    return null;
-  return { status, blocks: (await lastBlocks(mod))?.blocks ?? {} };
 }
 async function sharedBlocks(mod, change, isReader) {
   const shared = await lastBlocks(mod);
@@ -7933,7 +7923,7 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-8mibbb/release/src/components/pool-bar.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/components/pool-bar.tsx
 var STEPS = BAR_WIDTH * 8;
 var stepped = (share) => Math.round(share * STEPS) / STEPS;
 function poolBar(shown) {
@@ -7955,7 +7945,7 @@ function drawCells(cells) {
   }, cell.text));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-8mibbb/release/src/components/pool-line.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/components/pool-line.tsx
 var PACE_COLORS = {
   on: undefined,
   under: "success",
@@ -8038,7 +8028,7 @@ function PoolLine({ reading, problem, shown, isOpen, onToggle, onTrouble }) {
   }))));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-8mibbb/release/src/components/weekly-resets.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/components/weekly-resets.tsx
 var DAYS = 8;
 var HOUR_MS = 60 * 60 * 1000;
 var DAY_MS = 24 * HOUR_MS;
@@ -8126,7 +8116,7 @@ function WeeklyResets({ calendar, width }) {
   ]));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-8mibbb/release/src/usage.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/usage.ts
 var PERIODS = [["quarter", "90 days"], ["month", "30 days"], ["week", "7 days"], ["yesterday", "Yesterday"], ["today", "Today"]];
 var BREAKDOWNS = [["account", "Account"], ["model", "Model"], ["agent", "Agent"], ["project", "Project"], ["time", "Time"]];
 var UNITS = [["cost", "Cost"], ["tokens", "Tokens"]];
@@ -8238,7 +8228,7 @@ function optimizePrompt(pool, agents, projects, models) {
 `);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-8mibbb/release/src/views/accounts.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/views/accounts.tsx
 var COMBINED = "Combined usage";
 var GAP2 = 2;
 var INSET = 3;
@@ -8735,7 +8725,7 @@ function LogSection({ log }) {
   ]);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-8mibbb/release/src/record.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/record.ts
 function checked(input) {
   const { name, url, responses, timeoutSeconds, failOpen, observabilityMode } = input;
   if (typeof name !== "string" || name === "")
@@ -8820,13 +8810,14 @@ function recordOf2(mod) {
   };
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-8mibbb/release/src/state.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/state.ts
 var initialState = {
   memory: { pool: LOCAL_POOL, reading: null, problem: null, isOpen: false, shown: {}, usage: { period: "month", by: "account", units: "cost" }, table: null, isConfirming: false, resetting: null, keyAnswer: null },
-  session: { filters: [] }
+  session: { filters: [] },
+  global: { reading: null }
 };
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-8mibbb/release/src/mod.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/src/mod.tsx
 var RETRY_MS = [1000, 2000, 4000, 8000, 16000];
 async function checkKey(mod, key) {
   mod.state.memory.pool = await poolOf();
@@ -8911,7 +8902,7 @@ var oneclaude = defineMod({
             return;
           const reading = mod.state.memory.reading;
           if (reading !== null)
-            mod.state.memory.reading = { ...reading, blocks };
+            mod.state.memory.reading = mod.state.global.reading = { ...reading, blocks };
           blocksShown = { change: wanted.change, blocks };
         }
       } finally {
@@ -8921,9 +8912,8 @@ var oneclaude = defineMod({
     let usageReading;
     const draw = (status) => {
       mod.state.memory.problem = null;
-      mod.state.memory.reading = { status, blocks: blocksShown?.blocks ?? mod.state.memory.reading?.blocks ?? {} };
+      mod.state.memory.reading = mod.state.global.reading = { status, blocks: blocksShown?.blocks ?? mod.state.memory.reading?.blocks ?? {} };
       animate();
-      shareStatus(mod, status);
       showBlocks(status);
       record.send();
       useProxy();
@@ -8938,14 +8928,14 @@ var oneclaude = defineMod({
       return;
     });
     const ask = async (after) => {
-      const pool = await poolOf();
+      const [pool, machineId] = await Promise.all([poolOf(), machine]);
       mod.state.memory.pool = pool;
       const within = mod.state.memory.reading?.status.answers_within_ms;
       const silence = within === undefined ? undefined : mod.after(within, () => {
         mod.log(`${pool} sent no status within ${within} ms`);
         mod.state.memory.problem = "proxy-down";
       });
-      const answer = await read(pool, after, await machine).finally(() => silence?.stop());
+      const answer = await read(pool, after, machineId).finally(() => silence?.stop());
       if (!("problem" in answer))
         return answer.status;
       mod.log(`${pool} brought no status: ${answer.cause}`);
@@ -9010,15 +9000,16 @@ var oneclaude = defineMod({
       if (task.owner.agentType !== undefined)
         record.addAgent(task.id, task.owner.agentType);
     });
-    const start = async () => {
-      const shared = await sharedReading(mod);
-      mod.state.memory.reading ??= shared;
-      mod.state.memory.pool = await poolOf();
-      record.send();
+    const start = () => {
+      mod.state.memory.reading ??= mod.state.global.reading;
+      poolOf().then((pool) => {
+        mod.state.memory.pool = pool;
+        return record.send();
+      });
     };
     sessions.current.onSessionStart({ source: /^(clear|resume|fork)$/ }, start);
     sessions.current.onCwdChange(() => void record.send());
-    await start();
+    start();
     follow();
     return {
       addFilter: (input) => record.addFilter(input),
@@ -9027,7 +9018,7 @@ var oneclaude = defineMod({
   }
 });
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-8mibbb/release/hooks/register.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4KlsuN/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, oneclaude, options);
 }
