@@ -38,7 +38,7 @@ oneclaude sends the pool the session's filters with its management key ([Install
 
 A filter covers only the session that added it, and its subagents, which share the session's id. A mod that adds its filter in `setup` covers every session, because cmod starts each mod in every session. A request from no session that added a filter, such as your program's own model calls, passes every filter.
 
-A filter lasts until its session restarts, resumes, or reloads its mods, as cmod takes back everything a mod adds when it stops. Add your filter again each time your mod starts. A mod that is uninstalled never adds its filter again, so it leaves none behind. Adding a filter again under its name replaces it in place, and costs nothing when nothing changed.
+A filter lasts as long as its session: it outlasts a restart of oneclaude, a reload of the session's mods, and a resume. The pool runs it only while your mod runs in that session, so a mod that is turned off or uninstalled leaves no filter behind. Add your filter again each time your mod starts, so a change to it reaches the pool. Adding a filter again under its name replaces it in place, and costs nothing when nothing changed.
 
 Requests go through a session's filters in the order its mods added them, and each filter sees what the one before it changed. Responses go through them in reverse, so the first filter to change a request is the last to change its response. oneclaude picks the account after the last filter.
 

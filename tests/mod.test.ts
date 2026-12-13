@@ -996,8 +996,9 @@ type SentRecord = { readonly session: string; readonly project: string; readonly
 // recording starts the mod against a pool, the local one unless given, that
 // answers each session record with answer, and keeps every record the mod
 // sent, with the key it sent. Nothing answers at any other address.
-function recording(answer: (record: SentRecord) => HttpResponse | Error = () => ({ status: 200, ok: true, headers: {}, text: '{"status":"ok"}' }), pool = LOCAL_POOL) {
-  const tested = testMod(oneclaude, { files: stored('oneclaude'), projectRoot: '/Users/turing/dotfiles' })
+function recording(answer: (record: SentRecord) => HttpResponse | Error = () => ({ status: 200, ok: true, headers: {}, text: '{"status":"ok"}' }), pool = LOCAL_POOL, start: { readonly loaded?: readonly string[]; readonly filters?: readonly object[] } = {}) {
+  const loaded = Object.fromEntries((start.loaded ?? ['memory', 'inspect']).map((name) => [name, {}]))
+  const tested = testMod(oneclaude, { files: stored('oneclaude'), projectRoot: '/Users/turing/dotfiles', dependencies: loaded as never, state: { session: { filters: (start.filters ?? []) as never } } })
   if (pool !== LOCAL_POOL) tested.fakes.settings.read = async () => ({ env: { ANTHROPIC_BASE_URL: pool } })
   const records: { record: SentRecord; key?: string }[] = []
   tested.fakes.http.fetch = async (url, init) => {
@@ -1023,6 +1024,25 @@ test('a session tells the pool its project as it starts, with no filters, so a m
   await tested.type('/accounts')
   expect(records[0]).toEqual({ record: { session: 'test-session', project: '/Users/turing/dotfiles', agents: {}, filters: [] }, key: 'Bearer oneclaude' })
   expect((await tested.shown.view.lines()).join('\n')).not.toContain('memory')
+})
+
+test('a session keeps its filters when oneclaude restarts, so the pool still runs them', async () => {
+  const { tested, records } = recording(undefined, LOCAL_POOL, { filters: [{ name: 'memory', url: 'http://127.0.0.1:4100/' }] })
+  await tested.type('/accounts')
+  expect(records.at(-1)?.record.filters).toEqual([{ name: 'memory', url: 'http://127.0.0.1:4100/' }])
+})
+
+test('a kept filter whose mod no longer runs never reaches the pool', async () => {
+  const { tested, records } = recording(undefined, LOCAL_POOL, { loaded: ['inspect'], filters: [{ name: 'memory', url: 'http://127.0.0.1:4100/' }, { name: 'inspect', url: 'unix:/tmp/inspect.sock' }] })
+  await tested.type('/accounts')
+  expect(records.at(-1)?.record.filters).toEqual([{ name: 'inspect', url: 'unix:/tmp/inspect.sock' }])
+})
+
+test('a filter a mod adds is kept with the session', async () => {
+  const { tested } = recording()
+  await addFilter(tested, { name: 'memory', url: 'http://127.0.0.1:4100/' })
+  await tested.settle()
+  expect(tested.state.session.filters).toEqual([{ name: 'memory', url: 'http://127.0.0.1:4100/' }])
 })
 
 test('a mod adds its filter to this session, and adding it again replaces it in its place', async () => {
@@ -1068,7 +1088,7 @@ test('a filter added while the pool is down reaches it once it answers', async (
 test('each subagent the session starts reaches the pool with its type, so Usage names custom agents', async () => {
   const { tested, records } = recording()
   await tested.start()
-  const id = await tested.startTask({ title: 'Review the diff', agentType: 'code-reviewer' })
+  const id = await tested.startSubagent({ title: 'Review the diff', agentType: 'code-reviewer' })
   await tested.settle()
   expect(records.at(-1)?.record.agents).toEqual({ [id]: 'code-reviewer' })
 })
@@ -1132,8 +1152,8 @@ test('records sent while a post is on its way go as one post of the newest recor
   }
   await tested.start()
   await tested.settle()
-  const first = await tested.startTask({ title: 'Review', agentType: 'code-reviewer' })
-  const second = await tested.startTask({ title: 'Explore', agentType: 'Explore' })
+  const first = await tested.startSubagent({ title: 'Review', agentType: 'code-reviewer' })
+  const second = await tested.startSubagent({ title: 'Explore', agentType: 'Explore' })
   await tested.settle()
   expect(sent.length).toBe(1)
   end(new Error('aborted: no complete answer within 30000ms'))
@@ -1168,4 +1188,13 @@ test('a record waits for a missing management key and goes once the key is enter
   await retries.shift()?.()
   await tested.settle()
   expect(sent).toEqual([{ session: 'test-session', project: '/Users/turing/dotfiles', agents: {}, filters: [] }])
+})
+
+test('a poll that moves the pool less than an eighth of a cell draws the same bar, so no session repaints', () => {
+  const drawn = (shown: Shown): string => {
+    const element = poolBar(shown) as unknown as Record<symbol, unknown>
+    return JSON.stringify(Object.getOwnPropertySymbols(element).map((key) => element[key]))
+  }
+  expect(drawn({ used: 0.520541, pace: 0.4 })).toBe(drawn({ used: 0.520608, pace: 0.400033 }))
+  expect(drawn({ used: 0.52, pace: 0.4 })).not.toBe(drawn({ used: 0.53, pace: 0.4 }))
 })
