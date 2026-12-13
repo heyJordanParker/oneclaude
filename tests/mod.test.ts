@@ -101,6 +101,11 @@ test('the hint line says when the proxy does not answer', async () => {
   expect(await hintLines(answering(new Error('connection refused')))).toContain('oneclaude: pool unreachable')
 })
 
+test('a session whose pool has not answered yet draws a waiting line', async () => {
+  const { tested } = pooled(new Promise<HttpResponse>(() => {}))
+  expect(await hintLines(tested)).toContain('oneclaude: reading the pool')
+})
+
 test('the hint line says when the proxy runs without the plugin', async () => {
   expect(await hintLines(answering({ status: 404, ok: false, text: '{"error":"unknown path"}' }))).toContain('oneclaude: plugin off')
 })
