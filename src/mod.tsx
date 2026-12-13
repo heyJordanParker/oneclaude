@@ -128,7 +128,7 @@ export const oneclaude = defineMod({
       void showBlocks(status)
       void record.send()
       void useProxy()
-      mod.state.memory.isOpen = view.isOpen
+      if (mod.state.memory.isOpen !== view.isOpen) mod.state.memory.isOpen = view.isOpen
       if (view.isOpen) usageReading ??= showUsage(mod).finally(() => {
         usageReading = undefined
       })
@@ -191,7 +191,7 @@ export const oneclaude = defineMod({
         animate()
       }
       await view.toggle({ focus: true })
-      mod.state.memory.isOpen = view.isOpen
+      if (mod.state.memory.isOpen !== view.isOpen) mod.state.memory.isOpen = view.isOpen
     }
     const showTrouble = async (key: string): Promise<void> => {
       if (!view.isOpen) await toggle()
