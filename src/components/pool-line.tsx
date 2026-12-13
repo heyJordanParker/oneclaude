@@ -1,6 +1,6 @@
 import { Box, Button, Text } from '../../node_modules/@cmodjs/core/ui/elements.js'
 import { pace, paceState, percent, plural, PROBLEMS, troublesOf, until, warningOf, type PaceState, type Problem, type Reading, type Shown } from '../status.js'
-import { poolBar } from './pool-bar.js'
+import { poolBar, steppedBar } from './pool-bar.js'
 
 const PACE_COLORS: Readonly<Record<PaceState, string | undefined>> = {
   on: undefined,
@@ -35,24 +35,50 @@ export function Facts({ facts, color, wrap = 'wrap' }: { readonly facts: readonl
   return <Text color={color} dimColor={color === undefined} wrap={wrap}>{parts}</Text>
 }
 
-export function PoolLine({ reading, problem, shown, isOpen, onToggle, onTrouble }: { readonly reading: Reading | null; readonly problem: Problem | null; readonly shown?: Shown; readonly isOpen: boolean; readonly onToggle: () => unknown; readonly onTrouble: (key: string) => unknown }): JSX.Element {
-  if (reading === null) return problem === null ? <Text dimColor>oneclaude: reading the pool</Text> : <Text color="warning">{`oneclaude: ${PROBLEMS[problem]}`}</Text>
+// A Line is everything the pool line draws, worked out from the reading, so
+// the widget redraws only when something it shows changes: a status that
+// moves only the pool's clock, or a bar that glides inside one eighth of a
+// cell, leaves it as it was.
+export type Line =
+  | { readonly kind: 'waiting'; readonly problem: Problem | null }
+  | { readonly kind: 'pool'; readonly bar: Shown; readonly facts: readonly Fact[]; readonly warning?: string; readonly troubles: readonly { readonly key: string; readonly text: string }[] }
+
+// shownAhead is the pace as the line shows it: its whole percent, unless that
+// would change its color.
+function shownAhead(ahead: number): number {
+  const points = Math.round(ahead * 100) / 100
+  return paceState(points) === paceState(ahead) ? points : ahead
+}
+
+export function lineOf(reading: Reading | null, problem: Problem | null, shown: Shown | undefined): Line {
+  if (reading === null) return { kind: 'waiting', problem }
   const { pool, now } = reading.status
   const facts: Fact[] = pool.known === 0
     ? ['reading accounts', plural(pool.agents, 'agent')]
     : [
         percent(pool.used),
-        ...(pool.pace === undefined ? [] : [{ ahead: pool.pace }]),
+        ...(pool.pace === undefined ? [] : [{ ahead: shownAhead(pool.pace) }]),
         ...(pool.next_refill === undefined ? [] : [`next refill in ${until(pool.next_refill, now)}`]),
         plural(pool.agents, 'agent'),
       ]
+  return {
+    kind: 'pool',
+    bar: steppedBar(shown ?? { used: pool.used, pace: pool.even }),
+    facts,
+    ...(problem === null ? {} : { warning: warningOf(problem, reading.status) }),
+    troubles: troublesOf(reading.status, reading.blocks).map(({ key, text }) => ({ key, text })),
+  }
+}
+
+export function PoolLine({ line, isOpen, onToggle, onTrouble }: { readonly line: Line; readonly isOpen: boolean; readonly onToggle: () => unknown; readonly onTrouble: (key: string) => unknown }): JSX.Element {
+  if (line.kind === 'waiting') return line.problem === null ? <Text dimColor>oneclaude: reading the pool</Text> : <Text color="warning">{`oneclaude: ${PROBLEMS[line.problem]}`}</Text>
   return (
     <Box gap={2}>
-      <Box flexShrink={0}>{poolBar(shown ?? { used: pool.used, pace: pool.even })}</Box>
+      <Box flexShrink={0}>{poolBar(line.bar)}</Box>
       <Box gap={1}>
-        <Facts facts={facts} wrap="truncate-end" />
-        {problem === null ? null : <Box flexShrink={0}><Text color="warning">{`· ${warningOf(problem, reading.status)}`}</Text></Box>}
-        {troublesOf(reading.status, reading.blocks).map((trouble) => (
+        <Facts facts={line.facts} wrap="truncate-end" />
+        {line.warning === undefined ? null : <Box flexShrink={0}><Text color="warning">{`· ${line.warning}`}</Text></Box>}
+        {line.troubles.map((trouble) => (
           <Box flexShrink={0}>
             <Button key={`trouble-${trouble.key}`} plain onPress={() => onTrouble(trouble.key)}>
               <Text color="warning">{`· ${trouble.text}`}</Text>

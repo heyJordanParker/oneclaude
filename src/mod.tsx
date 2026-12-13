@@ -2,7 +2,7 @@ import { BelowPrompt, Dashboard, defineMod, device, http, sessions, settings, ty
 import { slashCommand } from '../node_modules/@cmodjs/core/jobs/slash-command.js'
 import { Box, Input, Text } from '../node_modules/@cmodjs/core/ui/elements.js'
 import type { OneclaudeFilter } from '../types/index.js'
-import { PoolLine } from './components/pool-line.js'
+import { lineOf, PoolLine } from './components/pool-line.js'
 import { accountsView, showUsage } from './views/accounts.js'
 import { recordOf } from './record.js'
 import { initialState, type OneclaudeState } from './state.js'
@@ -49,6 +49,13 @@ export const oneclaude = defineMod({
 
   async setup(mod) {
     const view = mod.views.add(accountsView)
+    // showLine works out what the pool line draws, and assigns it only when it
+    // changed, so a status that moves nothing the line shows redraws nothing.
+    const showLine = (): void => {
+      const { reading, problem, shown } = mod.state.memory
+      const line = lineOf(reading, problem, shown[LINE])
+      if (JSON.stringify(line) !== JSON.stringify(mod.state.memory.line)) mod.state.memory.line = line
+    }
     let frames: Timer | undefined
     const settle = (): void => {
       frames?.stop()
@@ -64,7 +71,8 @@ export const oneclaude = defineMod({
         shown[key] = next
         isMoving ||= next.used !== target.used || next.pace !== target.pace
       }
-      mod.state.memory.shown = shown
+      if (JSON.stringify(shown) !== JSON.stringify(mod.state.memory.shown)) mod.state.memory.shown = shown
+      showLine()
       if (!isMoving) settle()
     }
     const animate = (): void => {
@@ -100,6 +108,7 @@ export const oneclaude = defineMod({
           if (blocks === undefined) return
           const reading = mod.state.memory.reading
           if (reading !== null) mod.state.memory.reading = mod.state.global.reading = { ...reading, blocks }
+          showLine()
           blocksShown = { change: wanted.change, blocks }
         }
       } finally {
@@ -114,6 +123,7 @@ export const oneclaude = defineMod({
     const draw = (status: Status): void => {
       mod.state.memory.problem = null
       mod.state.memory.reading = mod.state.global.reading = { status, blocks: blocksShown?.blocks ?? mod.state.memory.reading?.blocks ?? {} }
+      showLine()
       animate()
       void showBlocks(status)
       void record.send()
@@ -138,11 +148,13 @@ export const oneclaude = defineMod({
       const silence = within === undefined ? undefined : mod.after(within, () => {
         mod.log(`${pool} sent no status within ${within} ms`)
         mod.state.memory.problem = 'proxy-down'
+        showLine()
       })
       const answer = await read(pool, after, machineId).finally(() => silence?.stop())
       if (!('problem' in answer)) return answer.status
       mod.log(`${pool} brought no status: ${answer.cause}`)
       mod.state.memory.problem = answer.problem
+      showLine()
       return undefined
     }
     const pause = (ms: number): Promise<void> => new Promise((resolve) => void mod.after(ms, resolve))
@@ -190,7 +202,7 @@ export const oneclaude = defineMod({
       id: 'pool',
       title: 'Pool usage',
       areas: [BelowPrompt, Dashboard],
-      render: (current) => <PoolLine reading={current.state.memory.reading} problem={current.state.memory.problem} shown={current.state.memory.shown[LINE]} isOpen={current.state.memory.isOpen} onToggle={toggle} onTrouble={showTrouble} />,
+      render: (current) => <PoolLine line={current.state.memory.line} isOpen={current.state.memory.isOpen} onToggle={toggle} onTrouble={showTrouble} />,
     })
     mod.use(slashCommand({
       name: 'accounts',
@@ -204,6 +216,7 @@ export const oneclaude = defineMod({
     // /clear, /resume or a fork starts, which empty the memory.
     const start = (): void => {
       mod.state.memory.reading ??= mod.state.global.reading
+      showLine()
       void poolOf().then((pool) => {
         mod.state.memory.pool = pool
         return record.send()

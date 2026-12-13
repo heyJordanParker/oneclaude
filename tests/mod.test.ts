@@ -1197,3 +1197,15 @@ test('a poll that moves the pool less than an eighth of a cell draws the same ba
   expect(drawn({ used: 0.520541, pace: 0.4 })).toBe(drawn({ used: 0.520608, pace: 0.400033 }))
   expect(drawn({ used: 0.52, pace: 0.4 })).not.toBe(drawn({ used: 0.53, pace: 0.4 }))
 })
+
+test('a status that moves nothing the pool line shows leaves the line as it was, so the widget redraws nothing', async () => {
+  const { tested, pool } = pooled(following)
+  await hintLines(tested)
+  const before = tested.state.memory.line
+  pool.change({ ...following, change: 2, now: new Date(Date.parse(following.now) + 1000).toISOString(), pool: { ...following.pool, used: following.pool.used + 0.0001 } })
+  await tested.settle()
+  expect(tested.state.memory.line).toBe(before)
+  pool.change({ ...following, change: 3, pool: { ...following.pool, agents: following.pool.agents + 1 } })
+  await tested.settle()
+  expect(tested.state.memory.line).not.toBe(before)
+})

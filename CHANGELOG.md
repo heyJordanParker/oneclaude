@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.4]
+
+### Fixed
+- The pool line redraws only when something it shows changes. Before, every status the pool sent redrew it in every session, about 17 times in 2 idle minutes, even when its numbers stayed the same.
+
 ## [0.13.3]
 
 ### Fixed
