@@ -3,7 +3,10 @@
 // dev session shares one home in .target/dev/home, as the sessions of one
 // machine do: its Claude Code config, and its cmod store, which holds
 // oneclaude's install record and a program that refuses to install, so cmod
-// runs no install step. The home holds no Claude login.
+// runs no install step. The home holds no Claude login. launchd is shared by
+// every HOME of the account, and a dev home's cmod serve service takes the
+// label of your own, so the home's launchctl refuses, and its cmod serve runs
+// in the tmux session serve instead.
 //
 // bun dev/session.ts <name> [mod folder] [--pool <url>]
 //
@@ -65,6 +68,10 @@ const program = join(store, 'bin/oneclaude', version, 'oneclaude')
 await write(program, '#!/bin/sh\necho "oneclaude: a dev session never runs oneclaude $*, so it never touches a proxy or a login" >&2\nexit 1\n')
 await chmod(program, 0o755)
 await link(program, join(store, 'programs/oneclaude'))
+const launchctl = join(store, 'programs/launchctl')
+await write(launchctl, '#!/bin/sh\necho "launchctl: a dev home shares launchd with your own cmod, so it never loads a service" >&2\nexit 1\n')
+await chmod(launchctl, 0o755)
+await rm(join(home, 'Library/LaunchAgents'), { recursive: true, force: true })
 const key = join(store, 'data/oneclaude/management-key')
 if (remotePool === undefined) await write(key, 'dev')
 else await rm(key, { force: true })
@@ -81,6 +88,7 @@ await write(state, JSON.stringify({ ...known, hasCompletedOnboarding: true, proj
 
 const log = `${project}.log`
 const environment = { HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), PATH: `${join(store, 'programs')}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin`, TERM: 'xterm-256color', LANG: 'en_US.UTF-8' }
-const command = ['env', '-i', ...Object.entries(environment).map(([key, value]) => `${key}=${value}`), claude, '--plugin-dir', cmodPlugin, '--plugin-dir', mod, '--debug-file', log].map((part) => `'${part}'`).join(' ')
-await Bun.$`tmux -L oneclaude-dev new-session -d -s ${name} -x 160 -y 45 -c ${project} ${command}`
+const quoted = (parts: readonly string[]): string => ['env', '-i', ...Object.entries(environment).map(([key, value]) => `${key}=${value}`), ...parts].map((part) => `'${part}'`).join(' ')
+if ((await Bun.$`tmux -L oneclaude-dev -f /dev/null has-session -t serve`.nothrow().quiet()).exitCode !== 0) await Bun.$`tmux -L oneclaude-dev -f /dev/null new-session -d -s serve ${quoted([join(store, 'programs/cmod'), 'serve'])}`
+await Bun.$`tmux -L oneclaude-dev -f /dev/null new-session -d -s ${name} -x 160 -y 45 -c ${project} ${quoted([claude, '--plugin-dir', cmodPlugin, '--plugin-dir', mod, '--debug-file', log])}`
 console.log(`${name}: Claude Code on ${pool}, the mod from ${mod}, its debug log in ${log}`)
