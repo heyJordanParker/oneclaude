@@ -31,7 +31,7 @@ oneclaude runs every Claude subscription account a person has as one pool: a CLI
 
 - The dev proxy is Homebrew's `cliproxyapi` run from the repository root with `-config dev/config.yaml` on port 8318, against `cli/cmd/fakeanthropic` on port 8319. Start it with `MANAGEMENT_PASSWORD=dev`, which its session records and management panel need, and `CLAUDE_CONFIG_DIR=.target/dev/home/.claude`, so its first load imports no real transcripts and follows no real login.
 - `ONECLAUDE_DEV_PROXY=1 go test -run DevProxy` in `cli/` checks routing through it. Its subagent test needs 5 minutes since the last run, and its throttle test cools every Opus credential, so run the filter tests apart with `-run DevProxyAFilter`.
-- A dev Claude Code session starts only through `bun dev/session.ts <name> [mod folder] [--pool <url>]`, which gives it a home with no Claude login.
+- A dev Claude Code session starts only through `bun dev/session.ts <name> [mod folder] [--pool <url>]`, which gives it a home with no Claude login. launchd is shared by every `HOME`, so a dev home that loaded a cmod serve service would replace the Architect's own. `ONECLAUDE_DEV_SESSION=1 bun test dev/session.test.ts` checks that it can't.
 - `fakeanthropic` answers a request holding `throttle` with 429 and one holding `oauthrefused` with Anthropic's 403 `permission_error`.
 - A `claude-*` file in `.target/dev/auth` sends its requests to `api.anthropic.com`, so a test login only ever answers 401. The dev proxy's api-key credentials have no auth file, so blocks show only for OAuth accounts.
 
