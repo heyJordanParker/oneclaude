@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.9]
+
+### Fixed
+- A session that loses the race to save the pool status keeps it and saves it again a few seconds later, instead of dropping it, so the next session starts with the newest numbers.
+
 ## [0.13.8]
 
 ### Fixed

@@ -1,3 +1,6 @@
+// node_modules/@cmodjs/core/runtime/claude.js
+var heldLock = "Lock file is already being held";
+
 // node_modules/@cmodjs/core/ids.js
 var idText = /^\S{1,128}$/;
 function idOf(name) {
@@ -325,7 +328,8 @@ function parsePreferences(value, path) {
   if (value !== undefined && (!isObject(value) || preferenceKeys.some((key) => value[key] !== undefined && typeof value[key] !== "boolean")))
     throw new Error(`${path} is not a map of cmod's preferences to true or false. Delete it, and cmod uses its defaults.`);
   const saved = isObject(value) ? value : {};
-  return { showsInstalledModErrors: saved["showsInstalledModErrors"] === true, servesWebUi: saved["servesWebUi"] === true, servesTailnet: saved["servesTailnet"] !== false, servesApi: saved["servesApi"] === true, runsAgentsAsSessions: saved["runsAgentsAsSessions"] === true, roundsBarEnds: saved["roundsBarEnds"] === true };
+  const until = saved["profileServeUntil"];
+  return { showsInstalledModErrors: saved["showsInstalledModErrors"] === true, servesWebUi: saved["servesWebUi"] === true, servesTailnet: saved["servesTailnet"] !== false, servesApi: saved["servesApi"] === true, runsAgentsAsSessions: saved["runsAgentsAsSessions"] === true, roundsBarEnds: saved["roundsBarEnds"] === true, ...typeof until === "string" && !Number.isNaN(Date.parse(until)) ? { profileServeUntil: until } : {} };
 }
 var nerdFontTerminals = ["herdr", "ghostty", "WezTerm"];
 function isNerdFontTerminal({ program, ...set }) {
@@ -350,7 +354,7 @@ function readHotkeys(hotkeys) {
     throw new Error(`package.json "cmod.hotkeys" is not a map of hotkeys to their title and optional default combo. ${fix}`);
   return { hotkeys: checkHotkeys('package.json "cmod"', hotkeys) };
 }
-var coreVersion = "20.16.3";
+var coreVersion = "20.21.5";
 var oldestCmodVersion = "20.13.0";
 function hotkeyCommand(mod, hotkey) {
   return `${mod}--${hotkey}`;
@@ -912,12 +916,12 @@ var beforeAnswerKeys = {
   taskStart: ["prompt", "title", "owner", "isAsync", "refuse"],
   turnEnd: ["refuse", "note"],
   contextEnd: ["refuse", "summary"],
-  mail: ["text", "type", "session", "refuse"],
+  mail: ["text", "type", "session", "refuse", "discard"],
   send: ["text", "type", "from", "refuse"],
   offer: ["refuse"]
 };
 function foldBefore(event, change, askers, report) {
-  return foldAnswers(methodOf("before", event), beforeAnswerKeys[event], ["refuse", "result", "session"], change, askers, report, withAnswer);
+  return foldAnswers(methodOf("before", event), beforeAnswerKeys[event], ["refuse", "discard", "result", "session"], change, askers, report, withAnswer);
 }
 function takenAnswer(method, takes, answer) {
   if (answer === undefined || answer === null || answer === false)
@@ -2288,6 +2292,7 @@ var conversationMethods = {
   cancel: "cmod:cancel",
   sessionColor: "cmod:sessionColor",
   sessionMetadata: "cmod:sessionMetadata",
+  currentSession: "cmod:currentSession",
   harnesses: "cmod:harnesses",
   start: "cmod:start"
 };
@@ -3240,9 +3245,13 @@ function createProviders({ name, call, changed, after, report }) {
     }
     return method === interfaceMethods.provided && asked.program === undefined ? run(asked) : undefined;
   };
+  const listening = new Map;
   const client = (named, identity) => providerClient(named, identity, (method, args) => {
     const asked = { interface: named, method, args, ...identity };
-    return beforeDeadline({ after }, callDeadline, methodName(named, method), () => identity.mod === name && identity.program === undefined ? run(asked) : call(identity.program === undefined ? identity.mod : cmodPluginName, interfaceMethods.provided, asked));
+    return beforeDeadline({ after }, callDeadline, methodName(named, method), async () => {
+      await Promise.all(listening.get(named) ?? []);
+      return identity.mod === name && identity.program === undefined ? run(asked) : call(identity.program === undefined ? identity.mod : cmodPluginName, interfaceMethods.provided, asked);
+    });
   }, (kind, event, matcher, listener, options) => {
     const id = `${named}#${nextListener += 1}`;
     heard.set(id, listener);
@@ -3252,6 +3261,10 @@ function createProviders({ name, call, changed, after, report }) {
       heard.delete(id);
       report(error);
     });
+    const pending = listening.get(named) ?? new Set;
+    pending.add(ready);
+    listening.set(named, pending);
+    ready.then(() => pending.delete(ready));
     return {
       ready,
       remove() {
@@ -3290,6 +3303,8 @@ function createProviders({ name, call, changed, after, report }) {
 var lifetimes = ["memory", "session", "project", "global"];
 var keptProjects = 20;
 var listeners = new WeakMap;
+var writebackMs = 5000;
+var unread = Symbol("unread");
 function sessionKeyOf(name, key, session) {
   return `${name}.${key}.sessions.${session}`;
 }
@@ -3325,10 +3340,14 @@ function createState({ name, initial, session, root, claude, report, changed: re
   const ownersKey = (lifetime, key) => lifetime === "project" ? `${name}.${key}.projects.` : sessionKeyOf(name, key, "");
   const storeKey = (lifetime, key, owner) => lifetime === "global" ? `${name}.${key}` : `${ownersKey(lifetime, key)}${owner}`;
   const read = (lifetime, key, owner) => claude.store.get(storeKey(lifetime, key, owner));
-  const write = async (lifetime, key, value, owner) => {
+  const write = async (lifetime, key, value, owner, seen) => {
+    const stored = storeKey(lifetime, key, owner);
+    const before = await claude.store.get(stored);
+    if (seen.value !== unread && JSON.stringify(before) !== JSON.stringify(seen.value))
+      return;
+    seen.value = before;
     if (lifetime !== "project") {
-      const stored = storeKey(lifetime, key, owner);
-      if (JSON.stringify(await claude.store.get(stored)) === JSON.stringify(value))
+      if (JSON.stringify(before) === JSON.stringify(value))
         return;
       return claude.store.set(stored, value);
     }
@@ -3337,6 +3356,33 @@ function createState({ name, initial, session, root, claude, report, changed: re
     const owners = (await claude.store.keys()).filter((stored) => stored.startsWith(ownersKey(lifetime, key)));
     for (const oldest of owners.slice(0, -keptProjects))
       await claude.store.delete(oldest);
+  };
+  const unwritten = new Map;
+  let isWritebackDue = false;
+  let isEnding = false;
+  const writeBack = () => {
+    isWritebackDue = false;
+    for (const { lifetime, key, value, owner, seen } of unwritten.values())
+      keep(lifetime, key, value, owner, seen);
+  };
+  const keep = (lifetime, key, value, owner, seenBefore) => {
+    const stored = storeKey(lifetime, key, owner);
+    const seen = { value: seenBefore };
+    return inTurn(() => write(lifetime, key, value, owner, seen)).then(() => void unwritten.delete(stored), (error) => {
+      const failed = (cause) => {
+        unwritten.delete(stored);
+        report({ id: `state:${lifetime}.${key}`, message: `Could not keep state.${lifetime}.${key}`, error: cause });
+      };
+      if (!messageOf(error).includes(heldLock))
+        return failed(error);
+      if (isEnding)
+        return failed(new Error(`Another Claude Code held the store's lock until this session ended: ${messageOf(error)}`));
+      unwritten.set(stored, { lifetime, key, value, owner, seen: unwritten.get(stored)?.seen ?? seen.value });
+      if (isWritebackDue)
+        return;
+      isWritebackDue = true;
+      claude.clock.after(writebackMs, writeBack);
+    });
   };
   const transcriptsKey = `${name}.$transcripts.`;
   const forgetEndedSessions = async (current) => {
@@ -3370,7 +3416,7 @@ function createState({ name, initial, session, root, claude, report, changed: re
     for (const key of Object.keys(declared.session)) {
       const saved = await read("session", key, from);
       if (saved !== undefined)
-        await write("session", key, saved, to);
+        await write("session", key, saved, to, { value: unread });
     }
   };
   const hasSaved = async (owner) => (await claude.store.keys()).some((key) => key.startsWith(`${name}.`) && key.endsWith(`.sessions.${owner}`));
@@ -3390,9 +3436,7 @@ function createState({ name, initial, session, root, claude, report, changed: re
       target[key] = frozen(name, `${lifetime}.${key}`, value);
       if (lifetime !== "memory") {
         const owner = lifetime === "project" ? projectRoot : sessionId;
-        inTurn(() => write(lifetime, key, value, owner)).catch((error) => {
-          report({ id: `state:${lifetime}.${key}`, message: `Could not keep state.${lifetime}.${key}`, error });
-        });
+        keep(lifetime, key, value, owner, unread);
       }
       changed(`${lifetime}.${key}`);
       return true;
@@ -3424,7 +3468,12 @@ function createState({ name, initial, session, root, claude, report, changed: re
       if (source === "fork")
         await copySession(sessionId, nextSession);
       return loadGroups(["memory", "session"], { root: projectRoot, session: nextSession });
-    })
+    }),
+    async end() {
+      isEnding = true;
+      await Promise.all([...unwritten.values()].map(({ lifetime, key, value, owner, seen }) => keep(lifetime, key, value, owner, seen)));
+      isEnding = false;
+    }
   };
 }
 function declaredGroups(name, initial) {
@@ -3998,7 +4047,8 @@ function drawWith(table, draw, markdown) {
   const current = { table, markdown, drawnIn: tableFacts.get(table) ?? plainTerminal };
   drawing = current;
   try {
-    return built(current, draw());
+    const drawn = built(current, draw());
+    return drawn === dropped ? build(current, "Box", {}) : drawn;
   } finally {
     drawing = outer;
   }
@@ -4006,18 +4056,25 @@ function drawWith(table, draw, markdown) {
 function element(name) {
   return (props) => elementNamed(name, props);
 }
+var dropped = Symbol("an element its app does not draw");
 function build(current, name, props) {
   const lower = lowerings.get(name);
   if (lower !== undefined)
     return lower(props);
-  const ready = "children" in props ? { ...props, children: built(current, props.children) } : props;
-  if (name === "Markdown" && current.markdown !== undefined)
+  const { fallback, ...rest } = props;
+  const draw = current.table[name];
+  const isMarkdown = name === "Markdown" && current.markdown !== undefined;
+  if (draw === undefined && !isMarkdown)
+    return fallback === undefined || fallback === "drop" ? dropped : built(current, fallback);
+  const children = "children" in rest ? built(current, rest.children) : undefined;
+  const ready = "children" in rest ? { ...rest, children: children === dropped ? [] : children } : rest;
+  if (isMarkdown)
     return current.markdown(ready);
-  return current.table[name](ready);
+  return draw(ready);
 }
 function built(current, value) {
   if (Array.isArray(value))
-    return value.map((child) => built(current, child));
+    return value.map((child) => built(current, child)).filter((child) => child !== dropped);
   if (typeof value !== "object" || value === null || !(unbuilt in value))
     return value;
   const { name, props } = value[unbuilt];
@@ -4094,20 +4151,37 @@ function drawsFocusable(data, key) {
     return true;
   return Object.values(fields).some((each) => drawsFocusable(each, key));
 }
-function forClaudeCode(table, surface, open, facts = {}) {
+var claudeCodeKinds = {
+  terminal: ["Box", "Text", "Button", "Input", "Select", "Link", "Code", "Markdown", "Progress", "Client", "Raster", "Image"],
+  desktop: ["Box", "Text", "Button", "Input", "Select", "Svg", "Link", "Code", "Markdown", "Progress", "Client", "Shader", "Image"],
+  mobile: ["Box", "Text", "Button", "Input", "Select", "Svg", "Link", "Code", "Markdown", "Progress", "Shader", "Image"],
+  vscode: ["Box", "Text", "Button", "Input", "Select", "Svg", "Link", "Code", "Markdown", "Progress", "Image"]
+};
+var claudeCodeHotkeys = /^[0-9a-z!-/:-@[-`{-~]$/;
+function forClaudeCode(given, surface, open, facts = {}) {
+  const kinds = claudeCodeKinds[surface];
+  const table = Object.fromEntries(Object.entries(given).filter(([kind]) => kinds.includes(kind)));
   const { Button: button, Link: link, Image: image, Svg: svg, Raster: raster } = table;
-  const opening = (props) => {
+  const opening = (draw) => (given) => {
+    const { hotkey, ...unkeyed } = given;
+    const props = typeof hotkey === "string" && claudeCodeHotkeys.test(hotkey) ? given : unkeyed;
     const { href, ...rest } = props;
     if (typeof href !== "string")
-      return button(props);
+      return draw(props);
     const { label, children } = rest;
     const hasChildren = children !== undefined && !(Array.isArray(children) && children.length === 0);
-    if (surface !== "terminal" && href.startsWith("https:"))
+    if (surface !== "terminal" && href.startsWith("https:") && link !== undefined)
       return link({ href, ...typeof label === "string" ? { label } : {}, ...hasChildren ? { children } : {} });
-    return button({ ...rest, onPress: (press) => open(href, press) });
+    return draw({ ...rest, onPress: (press) => open(href, press) });
   };
   const named = (draw) => ({ label, ...rest }) => draw({ alt: label, ...rest });
-  const resolved = { ...table, Button: opening, Image: named(image), Svg: named(svg), Raster: ({ label, ...rest }) => raster(rest) };
+  const resolved = {
+    ...table,
+    ...button === undefined ? {} : { Button: opening(button) },
+    ...image === undefined ? {} : { Image: named(image) },
+    ...svg === undefined ? {} : { Svg: named(svg) },
+    ...raster === undefined ? {} : { Raster: ({ label, ...rest }) => raster(rest) }
+  };
   tableFacts.set(resolved, surface === "terminal" ? { ...plainTerminal, ...facts } : plainTerminal);
   return resolved;
 }
@@ -4359,8 +4433,11 @@ function createUi({ name, claude, router, report, announce, mod, borrowed, nextD
   let unheldRequests = 0;
   let collected;
   let collecting = 0;
+  let handOff;
+  let pressLeft;
   let queued;
   let isCooling = false;
+  let queuedWaiters = [];
   const partList = () => {
     const provides = [...provided(), ...markdownRenders.size > 0 ? [styleInterface] : []];
     return {
@@ -4428,7 +4505,9 @@ function createUi({ name, claude, router, report, announce, mod, borrowed, nextD
   };
   const tellQueued = async () => {
     const needed = withChangedParts(merged(queued ?? []));
+    const waiting = queuedWaiters;
     queued = undefined;
+    queuedWaiters = [];
     if (needed.changed !== undefined) {
       isCooling = true;
       claude.clock.after(tellGapMs, () => {
@@ -4437,7 +4516,12 @@ function createUi({ name, claude, router, report, announce, mod, borrowed, nextD
           tellQueued();
       });
     }
-    await tell(needed, false);
+    try {
+      await tell(needed, false);
+    } finally {
+      for (const resolve of waiting)
+        resolve();
+    }
   };
   const send = (update) => {
     if (collected !== undefined)
@@ -4445,10 +4529,15 @@ function createUi({ name, claude, router, report, announce, mod, borrowed, nextD
     if (beforeStart !== undefined)
       return void beforeStart.push(update);
     if (askedDepth === 0) {
+      const told = new Promise((resolve) => queuedWaiters.push(resolve));
       if (queued !== undefined)
-        return void queued.push(update);
-      queued = [update];
-      return isCooling ? undefined : Promise.resolve().then(tellQueued);
+        queued.push(update);
+      else {
+        queued = [update];
+        if (!isCooling)
+          Promise.resolve().then(tellQueued);
+      }
+      return told;
     }
     const told = tell(withChangedParts(update), true).finally(() => askedCalls.delete(told));
     askedCalls.add(told);
@@ -4468,10 +4557,12 @@ function createUi({ name, claude, router, report, announce, mod, borrowed, nextD
   const collect = async (run) => {
     collecting += 1;
     collected ??= [];
+    const handedOff = new Promise((resolve) => handOff = resolve);
     try {
-      await run();
+      await Promise.race([run(), handedOff]);
     } finally {
       collecting -= 1;
+      handOff = undefined;
     }
     const mine = collected;
     collected = collecting === 0 ? undefined : [];
@@ -4923,6 +5014,15 @@ function createUi({ name, claude, router, report, announce, mod, borrowed, nextD
     widgets: { add: addWidget },
     styles: { add: addStyle },
     asked,
+    async leavePress() {
+      if (handOff !== undefined) {
+        const release = handOff;
+        handOff = undefined;
+        pressLeft = new Promise((resolve) => claude.clock.after(0, () => resolve(pressLeft = undefined)));
+        release();
+      }
+      await pressLeft;
+    },
     isPersonActing: () => askedDepth > 0 || collecting > 0,
     async answerInput(run, passInput) {
       const before = unheldRequests;
@@ -5739,7 +5839,19 @@ function* hoversOutsideKeys(node, inside, isInKeyedBox) {
   }
 }
 
+// node_modules/@cmodjs/core/runtime/widgets.js
+var areaComponents = { abovePrompt: "AbovePrompt", belowPrompt: "PromptHint", working: "Spinner", turnEnd: "TurnDuration", dashboard: "Pane" };
+
 // node_modules/@cmodjs/core/runtime/parts.js
+function componentOf2(input) {
+  if (input["turn"] !== undefined)
+    return "TurnDuration";
+  const area = input["area"];
+  return typeof area === "string" && area in areaComponents ? areaComponents[area] : "Pane";
+}
+function componentsOf(inputs) {
+  return [...new Set(inputs.map(componentOf2))];
+}
 function partOf(input) {
   const id = input["widget"] ?? input["page"];
   return typeof id === "string" ? id : undefined;
@@ -5778,7 +5890,7 @@ function drawnParts({ claude, report, press }) {
     const generation = generationOf(mod, part);
     if (drawn.get(key)?.generation === generation)
       return;
-    const keep = (data, failure) => {
+    const keep = (data, failure, isInstalling = false) => {
       const before = drawn.get(key);
       const isChanged = before === undefined || before.failure !== failure || JSON.stringify(before.data?.tree) !== JSON.stringify(data?.tree);
       const rule = data === null ? undefined : refusal(data.tree, insideData);
@@ -5787,7 +5899,7 @@ function drawnParts({ claude, report, press }) {
         toldRefusals.add(told);
         report(`refused:${mod}/${part ?? "markdown"}`, `${name} drew what Claude Code refuses`, new Error(rule));
       }
-      remember(drawn, key, { data, ...failure === undefined ? {} : { failure }, isRefused: rule !== undefined, generation });
+      remember(drawn, key, { data, ...failure === undefined ? {} : { failure }, ...rule === undefined ? {} : { refusal: rule }, ...isInstalling ? { isInstalling: true } : {}, generation });
       if (data !== null && rule === undefined)
         remember(lastGood, shown, data);
       if (generationOf(mod, part) !== generation)
@@ -5796,7 +5908,7 @@ function drawnParts({ claude, report, press }) {
     };
     const pending = drawing.get(key) ?? claude.cmod.call({ to: mod, method: partMethods.draw, input }).then((data) => keep(data ?? null), (error) => {
       if (isStillInstalling(mod, error))
-        return keep(drawn.get(key)?.data ?? null);
+        return keep(drawn.get(key)?.data ?? null, undefined, true);
       if (isRefill && isUnanswered(error))
         return true;
       report(`draw:${mod}`, `${name} drew nothing`, error);
@@ -5814,7 +5926,7 @@ function drawnParts({ claude, report, press }) {
       const shown = shownBy.get(key) ?? "";
       if (entry !== undefined)
         remember(drawn, key, entry);
-      const data = entry !== undefined && entry.data !== null && !entry.isRefused ? entry.data : lastGood.get(shown);
+      const data = entry !== undefined && entry.data !== null && entry.refusal === undefined ? entry.data : lastGood.get(shown);
       if (data === undefined)
         return;
       remember(lastGood, shown, data);
@@ -5830,6 +5942,18 @@ function drawnParts({ claude, report, press }) {
     failure(mod, cached) {
       return drawn.get(keyOf(mod, cached))?.failure;
     },
+    emptyReason(mod, cached) {
+      const entry = drawn.get(keyOf(mod, cached));
+      if (entry === undefined)
+        return { kind: "waiting" };
+      if (entry.failure !== undefined)
+        return { kind: "failed" };
+      if (entry.refusal !== undefined)
+        return { kind: "refused", rule: entry.refusal };
+      if (entry.isInstalling === true && entry.data === null)
+        return { kind: "installing" };
+      return entry.data?.tree === null ? { kind: "null" } : { kind: "waiting" };
+    },
     forget(mod, ids) {
       forgotten += 1;
       for (const key of ids?.map((id) => keyOf(mod, id)) ?? [mod])
@@ -5838,11 +5962,14 @@ function drawnParts({ claude, report, press }) {
     async refill(mod) {
       const stale = [...asked].filter(([key, each]) => each.mod === mod && drawn.get(key)?.generation !== generationOf(mod, partOf(each.input))).map(([, each]) => each);
       if (stale.length === 0)
-        return false;
-      if (stale.length > refilledParts || stale.some(({ input }) => ("markdown" in input) || input["turn"] !== undefined))
-        return true;
+        return [];
+      if (stale.some(({ input }) => ("markdown" in input)))
+        return "everything";
+      if (stale.some(({ input }) => input["turn"] !== undefined) || stale.length > refilledParts)
+        return componentsOf(stale.map(({ input }) => input));
       await new Promise((resolve) => claude.clock.after(0, resolve));
-      return (await Promise.all(stale.map(({ cached, input, name }) => draw(mod, cached, input, name, true) ?? false))).includes(true);
+      const changes = await Promise.all(stale.map(({ cached, input, name }) => draw(mod, cached, input, name, true) ?? false));
+      return componentsOf(stale.filter((_, index) => changes[index] === true).map(({ input }) => input));
     }
   };
 }
@@ -6035,7 +6162,15 @@ var ListItem = hostComponent("ListItem", ({ onOpenChange, ...props }) => ({ ...p
     return Box({ ...isSelected === true ? { backgroundColor: palette().accent } : {}, paddingX: 1, children: Text({ wrap: "truncate-end", ...isSelected === true ? { bold: true } : {}, children: shown }) });
   return Box({ paddingX: 1, children: Button({ plain: true, dimColor: true, key, onPress, children: shown }) });
 });
-var Badge = hostComponent("Badge", ({ tone = "neutral", children }) => ({ tone, children }), ({ tone, children }) => Text({ ...textOf2(tone), children }));
+var pillCaps = { start: "", end: "" };
+var fillOf = ({ tone, color }) => color ?? (tone === undefined || tone === "neutral" ? palette().mutedForeground : palette()[toneTokens[tone]]);
+var Badge = hostComponent("Badge", (given) => ("color" in given) ? { color: given.color, children: given.children } : { tone: given.tone ?? "neutral", children: given.children }, (badge) => {
+  const fill = fillOf(badge);
+  const body = { backgroundColor: fill, color: palette().background, bold: true };
+  if (!drawnIn().hasNerdFont)
+    return Text({ ...body, children: [" ", badge.children, " "] });
+  return Text({ children: [Text({ color: fill, children: pillCaps.start }), Text({ ...body, children: badge.children }), Text({ color: fill, children: pillCaps.end })] });
+});
 var wordsOf = (children) => {
   const all = [children].flat(Infinity).filter((each) => each !== null && each !== undefined && typeof each !== "boolean");
   return all.every((each) => typeof each === "string" || typeof each === "number") ? all.join("") : undefined;
@@ -6750,10 +6885,21 @@ ${String(asked.input.session)}`, asked);
     }
   };
 }
+function afterPress(claude, leavePress) {
+  if (claude.plugin.name === cmodPluginName)
+    return claude;
+  const call = async (input) => {
+    if (input.to === cmodPluginName)
+      await leavePress();
+    return claude.cmod.call(input);
+  };
+  return { ...claude, cmod: { call } };
+}
 async function createMod(definition, runtime) {
   const { router, toaster } = runtime;
   const report = (failure) => void toaster.fail(failure);
-  const claude = answeringOwnCalls(withBareRefusals(runtime.claude), router);
+  let leavePress = async () => {};
+  const claude = afterPress(answeringOwnCalls(withBareRefusals(runtime.claude), router), () => leavePress());
   const added = [];
   const announce = (feature) => {
     added.push(feature);
@@ -6782,6 +6928,7 @@ async function createMod(definition, runtime) {
     report: (error) => report({ id: "interfaces", message: "A provider listener failed", error })
   });
   const area = createUi({ name: definition.name, claude, router, report, announce, mod: () => mod, borrowed, nextDraw: runtime.nextDraw, provided: () => provided.provided() });
+  leavePress = area.leavePress;
   const files = createModFiles({ name: definition.name, served: () => provided.serveProvider(filesInterface), places, report });
   const askParent = async () => {
     if (definition.name === cmodPluginName)
@@ -7105,6 +7252,10 @@ async function createMod(definition, runtime) {
     });
     return next(e);
   });
+  router.add("classic.SessionEnd", async (e, next) => {
+    await modState.end();
+    return next(e);
+  });
   router.add("classic.UserPromptSubmit", async (e, next) => {
     staleCwd = undefined;
     await followSession();
@@ -7202,6 +7353,8 @@ async function createMod(definition, runtime) {
       client.recolor(e.input);
       return { value: null };
     }
+    if (e.method === conversationMethods.currentSession && definition.name === cmodPluginName && conversations !== undefined)
+      return { value: { color: conversations.color(), metadata: await conversations.describedMetadata() ?? null } };
     if (e.method === conversationMethods.sessionMetadata && call.caller === cmodPluginName) {
       client.redescribe(e.input);
       return { value: null };
@@ -7264,6 +7417,19 @@ async function createMod(definition, runtime) {
     holdMailUntil: (started) => conversations?.holdMailUntil(started),
     ...servedParts === undefined ? {} : { parts: servedParts }
   });
+  const heardSession = async () => {
+    const held = await claude.cmod.call({ to: cmodPluginName, method: conversationMethods.currentSession, input: null }).catch((error) => {
+      if (!isStillInstalling(cmodPluginName, error) && !isNoMethod(cmodPluginName, conversationMethods.currentSession, error))
+        claude.ui.warn("session:held", `${definition.name} starts before it heard its session's metadata: ${messageOf(error)}`);
+      return null;
+    });
+    if (!isObject(held))
+      return;
+    if (isObject(held["color"]))
+      client.recolor(held["color"]);
+    if (isObject(held["metadata"]))
+      client.redescribe(held["metadata"]);
+  };
   const names = new Set;
   const reserveName = (type, name, taken) => {
     const key = `${type}:${name}`;
@@ -7288,6 +7454,9 @@ async function createMod(definition, runtime) {
     throw new MissingOptions(missing, missing.map((key) => definition.options?.[key]?.title ?? key));
   agentType = await failsAs("its session info did not load", async () => (await claude.session.info()).agentType);
   await failsAs("the details of its session did not load", () => followCurrent(session, undefined));
+  if (definition.name !== cmodPluginName)
+    await heardSession();
+  bind(imports);
   const returned = await failsAs("its setup function threw", () => definition.setup(mod));
   conversations?.ready();
   api = apiOf(definition.name, returned);
@@ -7329,7 +7498,6 @@ var lifecycle;
 var permissionCheck;
 var registered;
 var lockedRetryMs = [100, 300, 600];
-var heldLock = "Lock file is already being held";
 var timers2 = globalThis;
 async function whenUnlocked(write) {
   for (const waitMs of lockedRetryMs) {
@@ -7401,7 +7569,7 @@ async function startMod($, eventInput, passOn) {
       append: (args) => $.session.append(args),
       send: (args) => $.session.send(args)
     },
-    prompt: { submit: (args) => $.prompt.submit(args) },
+    prompt: { submit: (args) => $.prompt.submit(args), read: () => $.prompt.read() },
     turn: { abort: (args) => $.turn.abort(args) },
     model: { complete: (request, options) => $.model.complete(request, options) },
     command: { register: (command) => $.command.register(command), list: () => $.command.list(), run: (args) => $.command.run(args) },
@@ -7646,7 +7814,7 @@ function oneLine(error) {
   return messageOf(error).replace(/\s*\n\s*/g, " ");
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/status.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-mHftKS/release/src/status.ts
 var LOCAL_POOL = "http://127.0.0.1:8317";
 async function baseUrlOf() {
   const env = (await settings.user.read())["env"];
@@ -7923,7 +8091,7 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/components/pool-bar.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-mHftKS/release/src/components/pool-bar.tsx
 var STEPS = BAR_WIDTH * 8;
 var stepped = (share) => Math.round(share * STEPS) / STEPS;
 function steppedBar(shown) {
@@ -7949,7 +8117,7 @@ function drawCells(cells) {
   }, cell.text));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/components/pool-line.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-mHftKS/release/src/components/pool-line.tsx
 var PACE_COLORS = {
   on: undefined,
   under: "success",
@@ -8048,7 +8216,7 @@ function PoolLine({ line, isOpen, onToggle, onTrouble }) {
   }))));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/components/weekly-resets.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-mHftKS/release/src/components/weekly-resets.tsx
 var DAYS = 8;
 var HOUR_MS = 60 * 60 * 1000;
 var DAY_MS = 24 * HOUR_MS;
@@ -8136,7 +8304,7 @@ function WeeklyResets({ calendar, width }) {
   ]));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/usage.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-mHftKS/release/src/usage.ts
 var PERIODS = [["quarter", "90 days"], ["month", "30 days"], ["week", "7 days"], ["yesterday", "Yesterday"], ["today", "Today"]];
 var BREAKDOWNS = [["account", "Account"], ["model", "Model"], ["agent", "Agent"], ["project", "Project"], ["time", "Time"]];
 var UNITS = [["cost", "Cost"], ["tokens", "Tokens"]];
@@ -8248,7 +8416,7 @@ function optimizePrompt(pool, agents, projects, models) {
 `);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/views/accounts.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-mHftKS/release/src/views/accounts.tsx
 var COMBINED = "Combined usage";
 var GAP2 = 2;
 var INSET = 3;
@@ -8745,7 +8913,7 @@ function LogSection({ log }) {
   ]);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/record.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-mHftKS/release/src/record.ts
 function checked(input) {
   const { name, url, responses, timeoutSeconds, failOpen, observabilityMode } = input;
   if (typeof name !== "string" || name === "")
@@ -8830,14 +8998,14 @@ function recordOf2(mod) {
   };
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/state.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-mHftKS/release/src/state.ts
 var initialState = {
   memory: { pool: LOCAL_POOL, reading: null, problem: null, line: { kind: "waiting", problem: null }, isOpen: false, shown: {}, usage: { period: "month", by: "account", units: "cost" }, table: null, isConfirming: false, resetting: null, keyAnswer: null },
   session: { filters: [] },
   global: { reading: null }
 };
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/src/mod.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-mHftKS/release/src/mod.tsx
 var RETRY_MS = [1000, 2000, 4000, 8000, 16000];
 async function checkKey(mod, key) {
   mod.state.memory.pool = await poolOf();
@@ -9072,7 +9240,7 @@ var oneclaude = defineMod({
   }
 });
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-wSrib5/release/hooks/register.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-mHftKS/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, oneclaude, options);
 }
