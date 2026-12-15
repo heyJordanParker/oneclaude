@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.10]
+
+### Fixed
+- Installing or updating oneclaude while Claude Code runs no longer logs calls refused because a mod is installing: oneclaude waits for cmod at start and retries such calls each second for up to 30 seconds.
+
 ## [0.13.9]
 
 ### Fixed
