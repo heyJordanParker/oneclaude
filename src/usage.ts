@@ -1,33 +1,12 @@
 import { http } from '../node_modules/@cmodjs/core/mod.js'
 import { MONTHS, percent, usageUrl } from './status.js'
-
-export type Period = 'quarter' | 'month' | 'week' | 'yesterday' | 'today'
-export type Breakdown = 'account' | 'model' | 'agent' | 'project' | 'time'
-export type Units = 'cost' | 'tokens'
+import type { Breakdown, Cost, Period, Tokens, Units, UsageRow, UsageTable } from '../types/index.js'
 
 export const PERIODS: readonly (readonly [Period, string])[] = [['quarter', '90 days'], ['month', '30 days'], ['week', '7 days'], ['yesterday', 'Yesterday'], ['today', 'Today']]
 // Time steps by the hour over Today or Yesterday, by the week over 90 days,
 // and by the day otherwise.
 export const BREAKDOWNS: readonly (readonly [Breakdown, string])[] = [['account', 'Account'], ['model', 'Model'], ['agent', 'Agent'], ['project', 'Project'], ['time', 'Time']]
 export const UNITS: readonly (readonly [Units, string])[] = [['cost', 'Cost'], ['tokens', 'Tokens']]
-
-// Tokens and Cost are counted by kind. A cost is in dollars at API list
-// prices, a cache write at the rate of the cache Claude Code writes it to.
-export type Tokens = { readonly input: number; readonly output: number; readonly cache_write: number; readonly cache_read: number }
-export type Cost = Tokens
-
-// A UsageRow is one row of the Usage table as the plugin labels it. Its key
-// is '' for requests whose account, agent type or project was not recorded.
-export type UsageRow = { readonly key: string; readonly label: string; readonly tokens: Tokens; readonly cost: Cost }
-
-// UsageTable is the plugin's Usage table for one period and breakdown, rows
-// largest first or newest first by time, and the last 30 days for the chart.
-export type UsageTable = {
-  readonly today: string
-  readonly rows: readonly UsageRow[]
-  readonly total: UsageRow
-  readonly days: readonly { readonly day: string; readonly rows: readonly UsageRow[] }[]
-}
 
 export async function readUsage(pool: string, period: Period, by: Breakdown, units: Units): Promise<UsageTable | null> {
   const response = await http.fetch(`${usageUrl(pool)}?period=${period}&by=${by}&units=${units}`).catch(() => undefined)
@@ -135,8 +114,11 @@ export function dailyChart(table: UsageTable, units: Units): DailyChart {
 }
 
 // optimizePrompt asks Claude, in the person's session, to make the last 30
-// days cost less, with the numbers by agent type, project and model.
-export function optimizePrompt(pool: string, agents: UsageTable, projects: UsageTable, models: UsageTable): string {
+// days cost less, with the numbers by agent type, project and model, and
+// fails when the pool brings no table.
+export async function optimizePrompt(pool: string): Promise<string> {
+  const [agents, projects, models] = await Promise.all((['agent', 'project', 'model'] as const).map((by) => readUsage(pool, 'month', by, 'cost')))
+  if (!agents || !projects || !models) throw new Error('oneclaude could not read the usage')
   const lines = (table: UsageTable): string[] => table.rows.filter((row) => totalOf(row, 'cost') > 0).slice(0, 12).map((row) => {
     const cached = cachedOf(row.tokens)
     return `- ${row.label}: ${money(totalOf(row, 'cost'))} (cache writes ${money(row.cost.cache_write)}, cache reads ${money(row.cost.cache_read)}, output ${money(row.cost.output)}, input ${money(row.cost.input)}), ${tokenCount(totalOf(row, 'tokens'))} tokens${cached === undefined ? '' : `, ${percent(cached)} from cache`}`

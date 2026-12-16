@@ -1,6 +1,7 @@
 import { Box, Text, type Color } from '../../node_modules/@cmodjs/core/ui/elements.js'
-import { CAP_LEFT, CAP_RIGHT, NEARLY_EMPTY, percent, runsOf, until, type Account, type Cell } from '../status.js'
+import { CAP_LEFT, CAP_RIGHT, NEARLY_EMPTY, percent, runsOf, until, type Cell } from '../status.js'
 import { drawCells } from './pool-bar.js'
+import type { Account } from '../../types/index.js'
 
 const DAYS = 8
 const HOUR_MS = 60 * 60 * 1000

@@ -1,12 +1,13 @@
-import { BelowPrompt, Dashboard, defineMod, device, http, sessions, settings, type Mod, type Step, type Timer } from '../node_modules/@cmodjs/core/mod.js'
+import { BelowPrompt, Dashboard, defineMod, device, http, mods, provide, sessions, settings, type Mod, type Step, type Timer } from '../node_modules/@cmodjs/core/mod.js'
 import { slashCommand } from '../node_modules/@cmodjs/core/jobs/slash-command.js'
 import { Box, Input, Text } from '../node_modules/@cmodjs/core/ui/elements.js'
-import type { OneclaudeFilter } from '../types/index.js'
+import type { Account, Blocks, OneclaudeFilter, Problem, Reading, Status } from '../types/index.js'
 import { lineOf, PoolLine } from './components/pool-line.js'
 import { accountsView, showUsage } from './views/accounts.js'
 import { recordOf } from './record.js'
 import { initialState, type OneclaudeState } from './state.js'
-import { barsOf, baseUrlOf, FRAME_MS, glide, keyOf, LINE, LOCAL_POOL, poolOf, read, saveKey, sharedBlocks, type Blocks, type Reading, type Shown, type Status } from './status.js'
+import { barsOf, baseUrlOf, DASHBOARD, FRAME_MS, glide, keyOf, LINE, LOCAL_POOL, openPanel, poolOf, read, reset, retry, saveKey, sharedBlocks, SIGN_IN, type Shown } from './status.js'
+import { optimizePrompt, readUsage } from './usage.js'
 
 // RETRY_MS are the waits before the mod asks a pool that failed it again,
 // doubling from 1 to 16 seconds, as cmod restarts a program, then 16 seconds
@@ -52,7 +53,31 @@ export const oneclaude = defineMod({
   async setup(mod) {
     mod.state.memory.reading ??= mod.state.global.reading
     mod.state.memory.line = lineOf(mod.state.memory.reading, null, undefined)
-    const view = mod.views.add(accountsView)
+    // While cmod-claude-code runs, it draws the pool line and the Accounts
+    // view from oneclaude/Pool, so the person swaps between the two by
+    // turning it on or off.
+    const isDrawnByCmodClaudeCode = await mods.isLoaded('cmod-claude-code')
+    const view = isDrawnByCmodClaudeCode ? undefined : mod.views.add(accountsView)
+    const accountNamed = (name: string): Account => {
+      const account = mod.state.memory.reading?.status.accounts.find((each) => each.name === name)
+      if (account === undefined) throw new Error(`The pool holds no account ${name}.`)
+      return account
+    }
+    const failWith = (cause: string | undefined): void => {
+      if (cause !== undefined) throw new Error(cause)
+    }
+    const provided = provide('oneclaude/Pool', {
+      status: () => ({ reading: mod.state.memory.reading, problem: mod.state.memory.problem }),
+      usage: ({ period, by, units }) => readUsage(mod.state.memory.pool, period, by, units),
+      retry: async ({ account }) => failWith(await retry(mod, accountNamed(account))),
+      reset: async ({ account }) => failWith(await reset(mod, accountNamed(account))),
+      openPanel: ({ page }) => openPanel(mod, page === 'dashboard' ? DASHBOARD : SIGN_IN),
+      optimizePrompt: async () => ({ text: await optimizePrompt(mod.state.memory.pool) }),
+    })
+    const tellChange = (): void => {
+      const change = mod.state.memory.reading?.status.change
+      provided.tell('Change', change === undefined ? {} : { change })
+    }
     // showLine works out what the pool line draws, and assigns it only when it
     // changed, so a status that moves nothing the line shows redraws nothing.
     let received = Date.now()
@@ -65,6 +90,7 @@ export const oneclaude = defineMod({
     const keep = (reading: Reading): void => {
       if (mod.state.memory.reading?.status !== reading.status) received = Date.now()
       mod.state.memory.reading = reading
+      tellChange()
       const saved = mod.state.global.reading
       if (saved === null || saved.status.change !== reading.status.change || saved.status.change === undefined || JSON.stringify(saved.blocks) !== JSON.stringify(reading.blocks)) mod.state.global.reading = reading
     }
@@ -98,6 +124,12 @@ export const oneclaude = defineMod({
       if (isUsingProxy) return
       isUsingProxy = true
       if ((await baseUrlOf()) === undefined) await settings.user.update({ env: { ANTHROPIC_BASE_URL: LOCAL_POOL } })
+    }
+    const showProblem = (problem: Problem | null): void => {
+      if (mod.state.memory.problem === problem) return
+      mod.state.memory.problem = problem
+      tellChange()
+      showLine()
     }
     const record = recordOf(mod)
     // showBlocks draws the proxy's blocks as of the newest status's blocks
@@ -133,13 +165,14 @@ export const oneclaude = defineMod({
     // Usage table while the Accounts view is open, and sends the record the
     // pool lacks.
     const draw = (status: Status): void => {
-      mod.state.memory.problem = null
+      showProblem(null)
       keep({ status, blocks: blocksShown?.blocks ?? mod.state.memory.reading?.blocks ?? {} })
       showLine()
       animate()
       void showBlocks(status)
       void record.send()
       void useProxy()
+      if (view === undefined) return
       if (mod.state.memory.isOpen !== view.isOpen) mod.state.memory.isOpen = view.isOpen
       if (view.isOpen) usageReading ??= showUsage(mod).finally(() => {
         usageReading = undefined
@@ -159,14 +192,12 @@ export const oneclaude = defineMod({
       const within = mod.state.memory.reading?.status.answers_within_ms
       const silence = within === undefined ? undefined : mod.after(within, () => {
         mod.log(`${pool} sent no status within ${within} ms`)
-        mod.state.memory.problem = 'proxy-down'
-        showLine()
+        showProblem('proxy-down')
       })
       const answer = await read(pool, after, machineId).finally(() => silence?.stop())
       if (!('problem' in answer)) return answer.status
       mod.log(`${pool} brought no status: ${answer.cause}`)
-      mod.state.memory.problem = answer.problem
-      showLine()
+      showProblem(answer.problem)
       return undefined
     }
     const pause = (ms: number): Promise<void> => new Promise((resolve) => void mod.after(ms, resolve))
@@ -189,10 +220,7 @@ export const oneclaude = defineMod({
         }
         failures = 0
         if (after !== undefined && status.change === after) {
-          if (mod.state.memory.problem !== null) {
-            mod.state.memory.problem = null
-            showLine()
-          }
+          showProblem(null)
           continue
         }
         after = status.change
@@ -203,6 +231,7 @@ export const oneclaude = defineMod({
     // toggle opens or closes the view. The toggle line follows the view, and
     // each status what the Sidebar shows, as after its ×.
     const toggle = async (): Promise<void> => {
+      if (view === undefined) return
       if (!view.isOpen) {
         mod.state.memory.isConfirming = false
         void showUsage(mod)
@@ -212,17 +241,18 @@ export const oneclaude = defineMod({
       await view.toggle({ focus: true })
       if (mod.state.memory.isOpen !== view.isOpen) mod.state.memory.isOpen = view.isOpen
     }
-    const showTrouble = async (key: string): Promise<void> => {
-      if (!view.isOpen) await toggle()
-      await view.scrollTo({ key }, { block: 'start' })
+    if (view !== undefined) {
+      const showTrouble = async (key: string): Promise<void> => {
+        if (!view.isOpen) await toggle()
+        await view.scrollTo({ key }, { block: 'start' })
+      }
+      mod.widgets.add({
+        id: 'pool',
+        title: 'Pool usage',
+        areas: [BelowPrompt, Dashboard],
+        render: (current) => <PoolLine line={current.state.memory.line} isOpen={current.state.memory.isOpen} onToggle={toggle} onTrouble={showTrouble} />,
+      })
     }
-
-    mod.widgets.add({
-      id: 'pool',
-      title: 'Pool usage',
-      areas: [BelowPrompt, Dashboard],
-      render: (current) => <PoolLine line={current.state.memory.line} isOpen={current.state.memory.isOpen} onToggle={toggle} onTrouble={showTrouble} />,
-    })
     mod.use(slashCommand({
       name: 'accounts',
       description: 'Show every Claude account: combined usage, pace, agents and the log',

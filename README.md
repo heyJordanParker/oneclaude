@@ -97,6 +97,7 @@ Nothing changes in how you work. Every new conversation goes to the account that
 - [How it works](docs/how-it-works.md): how oneclaude picks an account, holds back subagents, and reads usage
 - [Configuration](docs/configuration.md): every setting of the routing plugin
 - [Filters](docs/filters.md): let your mod rewrite, answer, or watch a session's Claude requests and responses
+- [Read the pool](docs/pool.md): let your mod read and act on what the pool line and the Accounts view show
 - [Contributing](CONTRIBUTING.md): build, test, and run oneclaude from a checkout
 - [Releasing](docs/releasing.md): publish a version
 

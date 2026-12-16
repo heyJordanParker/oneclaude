@@ -1,6 +1,7 @@
 import { Box, Button, Text } from '../../node_modules/@cmodjs/core/ui/elements.js'
-import { pace, paceState, percent, plural, PROBLEMS, troublesOf, until, warningOf, type PaceState, type Problem, type Reading, type Shown } from '../status.js'
+import { pace, paceState, percent, plural, PROBLEMS, troublesOf, until, warningOf, type PaceState, type Shown } from '../status.js'
 import { poolBar, steppedBar } from './pool-bar.js'
+import type { Problem, Reading } from '../../types/index.js'
 
 const PACE_COLORS: Readonly<Record<PaceState, string | undefined>> = {
   on: undefined,

@@ -5,8 +5,9 @@ import { poolBar } from '../components/pool-bar.js'
 import { Facts, factText, type Fact } from '../components/pool-line.js'
 import { calendarOf, WeeklyResets } from '../components/weekly-resets.js'
 import type { OneclaudeState, UsageView } from '../state.js'
-import { ACCOUNTS, ago, agentsOf, BAR_WIDTH, blocksOf, claudeKey, clockOf, codexKey, DASHBOARD, evenOf, FAMILIES, momentOf, openPanel, paceOf, percent, plural, POOL, PROBLEMS, reset, retry, rowKey, SIGN_IN, until, warningOf, type Account, type Blocks, type Codex, type LogEntry, type Shown, type Status } from '../status.js'
-import { BREAKDOWNS, dailyChart, GUTTER, optimizePrompt, PERIODS, readUsage, UNITS, usageLayout, type TableLine, type UsageTable } from '../usage.js'
+import { ACCOUNTS, ago, agentsOf, BAR_WIDTH, blocksOf, claudeKey, clockOf, codexKey, DASHBOARD, evenOf, FAMILIES, momentOf, openPanel, paceOf, percent, plural, POOL, PROBLEMS, reset, retry, rowKey, SIGN_IN, until, warningOf, type Shown } from '../status.js'
+import { BREAKDOWNS, dailyChart, GUTTER, optimizePrompt, PERIODS, readUsage, UNITS, usageLayout, type TableLine } from '../usage.js'
+import type { Account, Blocks, Codex, LogEntry, Status, UsageTable } from '../../types/index.js'
 
 const COMBINED = 'Combined usage'
 const GAP = 2
@@ -303,13 +304,13 @@ function Optimize({ mod }: { readonly mod: Mod<OneclaudeState> }): JSX.Element {
     return <Box><Button key="optimize" dimColor onPress={() => { mod.state.memory.isConfirming = true }} label="Optimize usage" /></Box>
   }
   const send = async (): Promise<void> => {
-    const [agents, projects, models] = await Promise.all((['agent', 'project', 'model'] as const).map((by) => readUsage(mod.state.memory.pool, 'month', by, 'cost')))
+    const text = await optimizePrompt(mod.state.memory.pool).catch(() => undefined)
     mod.state.memory.isConfirming = false
-    if (!agents || !projects || !models) {
+    if (text === undefined) {
       mod.toast.error('oneclaude could not read the usage, so nothing was sent')
       return
     }
-    await sessions.current.send({ type: Prompt, text: optimizePrompt(mod.state.memory.pool, agents, projects, models) })
+    await sessions.current.send({ type: Prompt, text })
   }
   return (
     <Box flexDirection="column">

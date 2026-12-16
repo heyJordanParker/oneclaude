@@ -1,13 +1,15 @@
 import { expect, test } from 'bun:test'
-import { BelowPrompt, type HttpOptions, type HttpResponse } from '../node_modules/@cmodjs/core/mod.js'
+import { AsyncResource } from 'node:async_hooks'
+import { BelowPrompt, providers, type HttpOptions, type HttpResponse } from '../node_modules/@cmodjs/core/mod.js'
 import { testMod } from '../node_modules/@cmodjs/core/testing.js'
 import { drawWith, forClaudeCode } from '../node_modules/@cmodjs/core/ui/elements.js'
 import { poolBar } from '../src/components/pool-bar.js'
 import { calendarOf } from '../src/components/weekly-resets.js'
 import { oneclaude, RETRY_MS } from '../src/mod.js'
-import { BAR_WIDTH, CAP_LEFT, CAP_RIGHT, clockOf, evenOf, glide, LOCAL_POOL, momentOf, paceState, troublesOf, until, type Blocks, type Shown, type Status } from '../src/status.js'
+import { BAR_WIDTH, CAP_LEFT, CAP_RIGHT, clockOf, evenOf, glide, LOCAL_POOL, momentOf, paceState, troublesOf, until, type Shown } from '../src/status.js'
 import type { OneclaudeState } from '../src/state.js'
-import { dailyChart, GUTTER, money, tokenCount, usageLayout, type TableLine, type Tokens, type UsageRow, type UsageTable } from '../src/usage.js'
+import { dailyChart, GUTTER, money, tokenCount, usageLayout, type TableLine } from '../src/usage.js'
+import type { Blocks, Status, Tokens, UsageRow, UsageTable } from '../types/index.js'
 
 const now = '2026-10-15T16:00:00Z'
 
@@ -130,8 +132,9 @@ const REDRAW_GAP_MS = 100
 // named, and timers the length of each wait the mod started on its clock.
 // lapse ends every wait of ms. cmod's own gap between two redraws of the mod,
 // REDRAW_GAP_MS, ends at once, so the line shows each change as it lands.
-function pooled(answer: Status | Error | Promise<HttpResponse>, options: { readonly files?: Record<string, string>; readonly state?: { readonly global: OneclaudeState['global'] }; readonly other?: (url: string, init?: HttpOptions) => HttpResponse | Promise<HttpResponse> } = {}) {
-  const tested = testMod(oneclaude, { files: options.files ?? {}, ...(options.state === undefined ? {} : { state: options.state }) })
+function pooled(answer: Status | Error | Promise<HttpResponse>, options: { readonly files?: Record<string, string>; readonly state?: { readonly global: OneclaudeState['global'] }; readonly other?: (url: string, init?: HttpOptions) => HttpResponse | Promise<HttpResponse>; readonly loaded?: readonly string[] } = {}) {
+  const dependencies = Object.fromEntries((options.loaded ?? []).map((name) => [name, {}])) as never
+  const tested = testMod(oneclaude, { files: options.files ?? {}, dependencies, ...(options.state === undefined ? {} : { state: options.state }) })
   const waits: { readonly ms: number; readonly fn: () => unknown }[] = []
   const held: ((response: HttpResponse) => void)[] = []
   const pool = {
@@ -151,7 +154,7 @@ function pooled(answer: Status | Error | Promise<HttpResponse>, options: { reado
     },
   }
   tested.fakes.clock.after = (ms, fn) => {
-    if (ms === REDRAW_GAP_MS) {
+    if (ms === REDRAW_GAP_MS || ms === 0) {
       void Promise.resolve().then(fn)
       return { cancel() {} }
     }
@@ -1241,4 +1244,110 @@ test('a pool that answers with the same change draws nothing and writes nothing'
   expect(records.length).toBe(posted)
   expect(keyReads).toBe(0)
   expect(await hintLines(tested)).toBe(line)
+})
+
+const notFound = [{ scope: 'model', model_key: 'claude-opus-5-5', reason: 'not_found', retry_at: '2026-10-15T20:50:00Z' }]
+
+// blocking answers the proxy's credentials with turing's block, and keeps
+// every management action the mod sent.
+function blocking(actions: string[], answer: HttpResponse = { status: 200, ok: true, headers: {}, text: '{"status":"ok"}' }) {
+  return (url: string, init?: HttpOptions): HttpResponse => {
+    if (url.endsWith('/auth-files')) return { status: 200, ok: true, headers: {}, text: JSON.stringify({ files: [{ auth_index: 't1', provider: 'claude', cooldowns: notFound }] }) }
+    if (url.endsWith('/retry') || url.endsWith('/reset')) {
+      actions.push(`${url.slice(url.lastIndexOf('/') + 1)} ${textOf(init?.body ?? '')}`)
+      return answer
+    }
+    return { status: 200, ok: true, headers: {}, text: '{"status":"ok"}' }
+  }
+}
+
+// poolProvider is the oneclaude/Pool the tested mod provides, called in the
+// context of the mod's own first request, where the imports are the tested
+// mod's. An earlier test's mod binds them again whenever it runs, so a call
+// from the test's own context can reach that mod instead.
+async function poolProvider(tested: ReturnType<typeof testMod>) {
+  const fetch = tested.fakes.http.fetch
+  if (fetch === undefined) throw new Error('the test answers no request of oneclaude')
+  let inMod: ((fn: () => unknown) => unknown) | undefined
+  tested.fakes.http.fetch = (url, init) => {
+    inMod ??= AsyncResource.bind((fn: () => unknown) => fn())
+    return fetch(url, init)
+  }
+  await tested.start()
+  await tested.settle()
+  const within = inMod
+  if (within === undefined) throw new Error('oneclaude asked the pool nothing')
+  const [found] = (await within(() => providers('oneclaude/Pool'))) as Awaited<ReturnType<typeof providers<'oneclaude/Pool'>>>
+  if (found === undefined) throw new Error('oneclaude provides no oneclaude/Pool')
+  return new Proxy(found, {
+    get: (target, key) => {
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? (...args: unknown[]) => within(() => value.apply(target, args)) : value
+    },
+  })
+}
+
+test('another mod in the session reads the status and blocks the pool line shows through oneclaude/Pool, and hears each new status', async () => {
+  const { tested, pool } = pooled({ ...following, reads_blocks: true }, { files: stored('oneclaude'), other: blocking([]) })
+  const found = await poolProvider(tested)
+  expect(found.mod).toBe('oneclaude')
+  expect(await found.status()).toEqual({
+    reading: { status: { ...following, reads_blocks: true }, blocks: { t1: [{ model: 'claude-opus-5-5', until: '2026-10-15T20:50:00Z', reason: 'not_found' }] } },
+    problem: null,
+  })
+  const heard = new Promise<number | undefined>((resolve) => void found.onChange({ change: 2 }, (change) => resolve(change.change)))
+  pool.change({ ...following, change: 2, blocks_change: 1 })
+  expect(await heard).toBe(2)
+  expect((await found.status()).reading?.status.change).toBe(2)
+})
+
+test('oneclaude/Pool keeps the last status and names the problem while the pool does not answer, as the line does', async () => {
+  const { tested, pool } = pooled(status)
+  const found = await poolProvider(tested)
+  pool.answer = new Error('connection refused')
+  pool.lapse(RETRY_MS[0]!)
+  await tested.settle()
+  expect(await found.status()).toEqual({ reading: { status, blocks: {} }, problem: 'proxy-down' })
+})
+
+test('oneclaude/Pool retries and resets an account by its name, with oneclaude\'s key, and rejects with the cause the view toasts', async () => {
+  const actions: string[] = []
+  const { tested } = pooled({ ...following, accounts: following.accounts.map((account) => (account.name === 'turing' ? { ...account, reset: { label: 'One full limit reset', left: 1, expires: '2026-11-15T16:00:00Z' } } : account)) }, { files: stored('oneclaude'), other: blocking(actions) })
+  const found = await poolProvider(tested)
+  await found.retry({ account: 'turing' })
+  await found.reset({ account: 'turing' })
+  expect(actions).toEqual(['retry {"auth_index":"t1"}', 'reset {"auth_index":"t1"}'])
+  await expect(found.retry({ account: 'hopper' })).rejects.toThrow('The pool holds no account hopper.')
+
+  const refused = pooled(following, { files: stored('oneclaude'), other: blocking([], { status: 502, ok: false, headers: {}, text: '{"error":"auth not found"}' }) })
+  await expect((await poolProvider(refused.tested)).retry({ account: 'turing' })).rejects.toThrow('502: auth not found')
+})
+
+test('oneclaude/Pool reads any Usage table, and words the Optimize usage prompt from the last 30 days', async () => {
+  const { tested, asked } = withUsage()
+  const found = await poolProvider(tested)
+  expect(await found.usage({ period: 'month', by: 'account', units: 'cost' })).toEqual(tables['month account']!)
+  expect(await found.usage({ period: 'today', by: 'account', units: 'cost' })).toBeNull()
+  const { text } = await found.optimizePrompt()
+  expect(text).toStartWith("Optimize my Claude usage: find where it can cost less without losing quality.")
+  expect(asked.filter((url) => url.includes('period=month&by=agent'))).toHaveLength(1)
+})
+
+test('oneclaude/Pool opens the dashboard and the sign-in page logged in with oneclaude\'s key, which never leaves oneclaude', async () => {
+  const ran: (readonly string[])[] = []
+  const { tested } = pooled(following, { files: stored('oneclaude') })
+  tested.fakes.process.run = ranOn('Darwin', ran)
+  const found = await poolProvider(tested)
+  await found.openPanel({ page: 'dashboard' })
+  await found.openPanel({ page: 'sign-in' })
+  expect(ran.filter((argv) => argv[0] === 'open')).toEqual([['open', signedIn('/plugin-pages/oneclaude/0')], ['open', signedIn('/oauth')]])
+})
+
+test('while cmod-claude-code draws the pool, oneclaude draws no pool line and no Accounts view, and still serves oneclaude/Pool', async () => {
+  const { tested } = pooled(following, { loaded: ['cmod-claude-code'] })
+  const found = await poolProvider(tested)
+  expect(await hintLines(tested)).toBe('')
+  await tested.type('/accounts')
+  await expect(tested.shown.view.lines()).rejects.toThrow()
+  expect((await found.status()).reading?.status).toEqual(following)
 })
