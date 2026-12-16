@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test'
-import { AsyncResource } from 'node:async_hooks'
-import { BelowPrompt, providers, type HttpOptions, type HttpResponse } from '../node_modules/@cmodjs/core/mod.js'
+import { BelowPrompt, type HttpOptions, type HttpResponse } from '../node_modules/@cmodjs/core/mod.js'
 import { testMod } from '../node_modules/@cmodjs/core/testing.js'
 import { drawWith, forClaudeCode } from '../node_modules/@cmodjs/core/ui/elements.js'
 import { poolBar } from '../src/components/pool-bar.js'
@@ -31,6 +30,12 @@ const status: Status = {
   ],
 }
 
+// testOneclaude tests the mod with its program faked, so the program job
+// starts nothing and sets no timer of its own.
+function testOneclaude(options: Parameters<typeof testMod<OneclaudeState>>[1] = {}) {
+  return testMod(oneclaude, { ...options, providers: [{ name: 'oneclaude/Pool', mod: 'oneclaude', program: 'oneclaude', methods: {} }] })
+}
+
 const KEY_FILE = '/test/home/.local/share/cmod/data/oneclaude/management-key'
 
 // stored is the management key oneclaude install or the key step stored.
@@ -41,7 +46,7 @@ function stored(key: string): Record<string, string> {
 // answering serves every request the mod makes: the status, and the proxy's
 // credentials with cooldowns when given.
 function answering(response: Partial<HttpResponse> | Error, cooldowns: Readonly<Record<string, readonly object[]>> = {}) {
-  const tested = testMod(oneclaude, { files: stored('oneclaude') })
+  const tested = testOneclaude({ files: stored('oneclaude') })
   tested.fakes.http.fetch = async (url) => {
     if (response instanceof Error) throw response
     if (url.endsWith('/auth-files')) {
@@ -134,7 +139,7 @@ const REDRAW_GAP_MS = 100
 // REDRAW_GAP_MS, ends at once, so the line shows each change as it lands.
 function pooled(answer: Status | Error | Promise<HttpResponse>, options: { readonly files?: Record<string, string>; readonly state?: { readonly global: OneclaudeState['global'] }; readonly other?: (url: string, init?: HttpOptions) => HttpResponse | Promise<HttpResponse>; readonly loaded?: readonly string[] } = {}) {
   const dependencies = Object.fromEntries((options.loaded ?? []).map((name) => [name, {}])) as never
-  const tested = testMod(oneclaude, { files: options.files ?? {}, dependencies, ...(options.state === undefined ? {} : { state: options.state }) })
+  const tested = testOneclaude({ files: options.files ?? {}, dependencies, ...(options.state === undefined ? {} : { state: options.state }) })
   const waits: { readonly ms: number; readonly fn: () => unknown }[] = []
   const held: ((response: HttpResponse) => void)[] = []
   const pool = {
@@ -272,7 +277,7 @@ test('a status still on its way holds back nothing: the Accounts page opens with
 test('a session that starts while the pool doesn\'t answer shows the last status any session read, and warns', async () => {
   const { tested: first } = pooled(status)
   await hintLines(first)
-  const tested = testMod(oneclaude, { state: { global: first.state.global } })
+  const tested = testOneclaude({ state: { global: first.state.global } })
   tested.fakes.http.fetch = async () => {
     throw new Error('connection refused')
   }
@@ -388,7 +393,7 @@ test('every account with a banked reset shows Reset, whatever its usage, which a
   const offer = { grant: 'full-reset-2611', label: 'One full limit reset (November 2026)', left: 1, expires: '2026-12-10T22:00:00Z' }
   const offered = { ...status, accounts: status.accounts.map((account) => (account.name === 'turing' ? { ...account, used: 0.97, reset: offer } : account.name === 'lamport' ? { ...account, reset: offer, used: 0.4, empty: false } : account)) }
   const asked: { url: string; key?: string; body?: string }[] = []
-  const tested = testMod(oneclaude, { files: stored('oneclaude') })
+  const tested = testOneclaude({ files: stored('oneclaude') })
   tested.fakes.http.fetch = async (url, init) => {
     if (url.endsWith('/reset')) {
       asked.push({ url, key: init?.headers?.['Authorization'], body: textOf(init?.body ?? '') })
@@ -433,7 +438,7 @@ test('Retry asks the plugin to retry the account, with oneclaude\'s key, and the
 test('Retry names the cause when the pool clears no blocks: another oneclaude version, no answer, or the proxy\'s error', async () => {
   const troubled = { ...status, version: '0.10.0', accounts: status.accounts.map((account) => (account.name === 'turing' ? { ...account, refused: 'OAuth authentication is currently not allowed for this organization.' } : account)) }
   const pressed = async (answer: HttpResponse | Error) => {
-    const tested = testMod(oneclaude, { files: stored('oneclaude') })
+    const tested = testOneclaude({ files: stored('oneclaude') })
     tested.fakes.http.fetch = async (url) => {
       if (url.endsWith('/retry')) {
         if (answer instanceof Error) throw answer
@@ -456,7 +461,7 @@ test('Retry names the cause when the pool clears no blocks: another oneclaude ve
 // that answers the management API with answer, and answers the keys the mod
 // sent to the management API, then what the key file holds.
 async function sentKeys(key: string | undefined, answer = 200): Promise<{ readonly sent: readonly (string | undefined)[]; readonly file: string | undefined }> {
-  const tested = testMod(oneclaude, { files: key === undefined ? {} : stored(key) })
+  const tested = testOneclaude({ files: key === undefined ? {} : stored(key) })
   const sent: (string | undefined)[] = []
   tested.fakes.http.fetch = async (url, init) => {
     if (url.includes('/v0/management/')) {
@@ -575,7 +580,7 @@ function settingsUpdates(tested: ReturnType<typeof testMod>): unknown[] {
 }
 
 test('everything reads the pool Claude Code uses, on another machine too, and leaves its setting', async () => {
-  const tested = testMod(oneclaude, { files: stored('oneclaude') })
+  const tested = testOneclaude({ files: stored('oneclaude') })
   tested.fakes.settings.read = async () => ({ env: { ANTHROPIC_BASE_URL: 'http://homeserver:8317/' } })
   const asked: string[] = []
   tested.fakes.http.fetch = async (url) => {
@@ -600,7 +605,7 @@ test('the hint line leaves Claude Code\'s settings file unwritten when it alread
 })
 
 test('the hint line shows the pool while the proxy\'s blocks are still on their way', async () => {
-  const tested = testMod(oneclaude, { files: stored('oneclaude') })
+  const tested = testOneclaude({ files: stored('oneclaude') })
   tested.fakes.http.fetch = async (url) => {
     if (url.endsWith('/auth-files')) return new Promise<HttpResponse>(() => {})
     return { status: 200, ok: true, headers: {}, text: JSON.stringify(status) }
@@ -861,7 +866,7 @@ const tables: Record<string, UsageTable> = {
 // withUsage answers the status, and each Usage table the plugin would serve,
 // and keeps every Usage address the mod asked for.
 function withUsage() {
-  const tested = testMod(oneclaude)
+  const tested = testOneclaude()
   const asked: string[] = []
   tested.fakes.http.fetch = async (url) => {
     if (!url.includes('usage.json')) return { status: 200, ok: true, headers: {}, text: JSON.stringify(status) }
@@ -1005,7 +1010,7 @@ type SentRecord = { readonly session: string; readonly project: string; readonly
 // sent, with the key it sent. Nothing answers at any other address.
 function recording(answer: (record: SentRecord) => HttpResponse | Error = () => ({ status: 200, ok: true, headers: {}, text: '{"status":"ok"}' }), pool = LOCAL_POOL, start: { readonly loaded?: readonly string[]; readonly filters?: readonly object[] } = {}) {
   const loaded = Object.fromEntries((start.loaded ?? ['memory', 'inspect']).map((name) => [name, {}]))
-  const tested = testMod(oneclaude, { files: stored('oneclaude'), projectRoot: '/Users/turing/dotfiles', dependencies: loaded as never, state: { session: { filters: (start.filters ?? []) as never } } })
+  const tested = testOneclaude({ files: stored('oneclaude'), projectRoot: '/Users/turing/dotfiles', dependencies: loaded as never, state: { session: { filters: (start.filters ?? []) as never } } })
   if (pool !== LOCAL_POOL) tested.fakes.settings.read = async () => ({ env: { ANTHROPIC_BASE_URL: pool } })
   const records: { record: SentRecord; key?: string }[] = []
   tested.fakes.http.fetch = async (url, init) => {
@@ -1129,7 +1134,7 @@ test('a record the pool refuses is logged with the refusal', async () => {
 })
 
 test('a record post still on its way holds back no record of the session /clear starts', async () => {
-  const tested = testMod(oneclaude, { files: stored('oneclaude'), projectRoot: '/Users/turing/dotfiles' })
+  const tested = testOneclaude({ files: stored('oneclaude'), projectRoot: '/Users/turing/dotfiles' })
   tested.fakes.clock.after = () => ({ cancel() {} })
   const sent: string[] = []
   tested.fakes.http.fetch = async (url, init) => {
@@ -1145,7 +1150,7 @@ test('a record post still on its way holds back no record of the session /clear 
 })
 
 test('records sent while a post is on its way go as one post of the newest record once it ends', async () => {
-  const tested = testMod(oneclaude, { files: stored('oneclaude'), projectRoot: '/Users/turing/dotfiles' })
+  const tested = testOneclaude({ files: stored('oneclaude'), projectRoot: '/Users/turing/dotfiles' })
   tested.fakes.clock.after = () => ({ cancel() {} })
   const sent: SentRecord[] = []
   let end: (error: Error) => void = () => {}
@@ -1170,7 +1175,7 @@ test('records sent while a post is on its way go as one post of the newest recor
 
 test('a record waits for a missing management key and goes once the key is entered', async () => {
   let key = ''
-  const tested = testMod(oneclaude, { projectRoot: '/Users/turing/dotfiles' })
+  const tested = testOneclaude({ projectRoot: '/Users/turing/dotfiles' })
   tested.fakes.fs.read = async (path) => {
     if (path === KEY_FILE) return key
     throw new Error(`ENOENT: ${path}`)
@@ -1246,111 +1251,9 @@ test('a pool that answers with the same change draws nothing and writes nothing'
   expect(await hintLines(tested)).toBe(line)
 })
 
-const notFound = [{ scope: 'model', model_key: 'claude-opus-5-5', reason: 'not_found', retry_at: '2026-10-15T20:50:00Z' }]
-
-// blocking answers the proxy's credentials with turing's block, and keeps
-// every management action the mod sent.
-function blocking(actions: string[], answer: HttpResponse = { status: 200, ok: true, headers: {}, text: '{"status":"ok"}' }) {
-  return (url: string, init?: HttpOptions): HttpResponse => {
-    if (url.endsWith('/auth-files')) return { status: 200, ok: true, headers: {}, text: JSON.stringify({ files: [{ auth_index: 't1', provider: 'claude', cooldowns: notFound }] }) }
-    if (url.endsWith('/retry') || url.endsWith('/reset')) {
-      actions.push(`${url.slice(url.lastIndexOf('/') + 1)} ${textOf(init?.body ?? '')}`)
-      return answer
-    }
-    return { status: 200, ok: true, headers: {}, text: '{"status":"ok"}' }
-  }
-}
-
-// poolProvider is the oneclaude/Pool the tested mod provides, called in the
-// context of the mod's own first request, where the imports are the tested
-// mod's. An earlier test's mod binds them again whenever it runs, so a call
-// from the test's own context can reach that mod instead. Each method's
-// answer is cloned as Claude Code clones it between two plugins.
-async function poolProvider(tested: ReturnType<typeof testMod>) {
-  const fetch = tested.fakes.http.fetch
-  if (fetch === undefined) throw new Error('the test answers no request of oneclaude')
-  let inMod: ((fn: () => unknown) => unknown) | undefined
-  tested.fakes.http.fetch = (url, init) => {
-    inMod ??= AsyncResource.bind((fn: () => unknown) => fn())
-    return fetch(url, init)
-  }
-  await tested.start()
-  await tested.settle()
-  const within = inMod
-  if (within === undefined) throw new Error('oneclaude asked the pool nothing')
-  const [found] = (await within(() => providers('oneclaude/Pool'))) as Awaited<ReturnType<typeof providers<'oneclaude/Pool'>>>
-  if (found === undefined) throw new Error('oneclaude provides no oneclaude/Pool')
-  return new Proxy(found, {
-    get: (target, key) => {
-      const value: unknown = Reflect.get(target, key)
-      if (typeof value !== 'function') return value
-      const isListener = typeof key === 'string' && /^(on|before)[A-Z]/.test(key)
-      return (...args: unknown[]) => (isListener ? within(() => value.apply(target, args)) : Promise.resolve(within(() => value.apply(target, args))).then((answer) => structuredClone(answer)))
-    },
-  })
-}
-
-test('another mod in the session reads the status and blocks the pool line shows through oneclaude/Pool, and hears each new status', async () => {
-  const { tested, pool } = pooled({ ...following, reads_blocks: true }, { files: stored('oneclaude'), other: blocking([]) })
-  const found = await poolProvider(tested)
-  expect(found.mod).toBe('oneclaude')
-  expect(await found.status()).toEqual({
-    reading: { status: { ...following, reads_blocks: true }, blocks: { t1: [{ model: 'claude-opus-5-5', until: '2026-10-15T20:50:00Z', reason: 'not_found' }] } },
-    problem: null,
-  })
-  const heard = new Promise<number | undefined>((resolve) => void found.onChange({ change: 2 }, (change) => resolve(change.change)))
-  pool.change({ ...following, change: 2, blocks_change: 1 })
-  expect(await heard).toBe(2)
-  expect((await found.status()).reading?.status.change).toBe(2)
-})
-
-test('oneclaude/Pool keeps the last status and names the problem while the pool does not answer, as the line does', async () => {
-  const { tested, pool } = pooled(status)
-  const found = await poolProvider(tested)
-  pool.answer = new Error('connection refused')
-  pool.lapse(RETRY_MS[0]!)
-  await tested.settle()
-  expect(await found.status()).toEqual({ reading: { status, blocks: {} }, problem: 'proxy-down' })
-})
-
-test('oneclaude/Pool retries and resets an account by its name, with oneclaude\'s key, and rejects with the cause the view toasts', async () => {
-  const actions: string[] = []
-  const { tested } = pooled({ ...following, accounts: following.accounts.map((account) => (account.name === 'turing' ? { ...account, reset: { label: 'One full limit reset', left: 1, expires: '2026-11-15T16:00:00Z' } } : account)) }, { files: stored('oneclaude'), other: blocking(actions) })
-  const found = await poolProvider(tested)
-  await found.retry({ account: 'turing' })
-  await found.reset({ account: 'turing' })
-  expect(actions).toEqual(['retry {"auth_index":"t1"}', 'reset {"auth_index":"t1"}'])
-  await expect(found.retry({ account: 'hopper' })).rejects.toThrow('The pool holds no account hopper.')
-
-  const refused = pooled(following, { files: stored('oneclaude'), other: blocking([], { status: 502, ok: false, headers: {}, text: '{"error":"auth not found"}' }) })
-  await expect((await poolProvider(refused.tested)).retry({ account: 'turing' })).rejects.toThrow('502: auth not found')
-})
-
-test('oneclaude/Pool reads any Usage table, and words the Optimize usage prompt from the last 30 days', async () => {
-  const { tested, asked } = withUsage()
-  const found = await poolProvider(tested)
-  expect(await found.usage({ period: 'month', by: 'account', units: 'cost' })).toEqual(tables['month account']!)
-  expect(await found.usage({ period: 'today', by: 'account', units: 'cost' })).toBeNull()
-  const { text } = await found.optimizePrompt()
-  expect(text).toStartWith("Optimize my Claude usage: find where it can cost less without losing quality.")
-  expect(asked.filter((url) => url.includes('period=month&by=agent'))).toHaveLength(1)
-})
-
-test('oneclaude/Pool opens the dashboard and the sign-in page logged in with oneclaude\'s key, which never leaves oneclaude', async () => {
-  const ran: (readonly string[])[] = []
-  const { tested } = pooled(following, { files: stored('oneclaude') })
-  tested.fakes.process.run = ranOn('Darwin', ran)
-  const found = await poolProvider(tested)
-  await found.openPanel({ page: 'dashboard' })
-  await found.openPanel({ page: 'sign-in' })
-  expect(ran.filter((argv) => argv[0] === 'open')).toEqual([['open', signedIn('/plugin-pages/oneclaude/0')], ['open', signedIn('/oauth')]])
-})
-
-test('while cmod-claude-code draws the pool, oneclaude draws no pool line and no Accounts view, and still serves oneclaude/Pool', async () => {
+test('while cmod-claude-code draws the pool, oneclaude draws no pool line and no Accounts view', async () => {
   const { tested } = pooled(following, { loaded: ['cmod-claude-code'] })
-  const found = await poolProvider(tested)
   expect(await hintLines(tested)).toBe('')
   await tested.type('/accounts')
   await expect(tested.shown.view.lines()).rejects.toThrow()
-  expect((await found.status()).reading?.status).toEqual(following)
 })

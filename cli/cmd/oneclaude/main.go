@@ -66,6 +66,8 @@ cmod runs this program when it installs and removes the oneclaude mod.
 Usage:
   oneclaude install [--config <file>] [--data <folder>]
   oneclaude remove  [--config <file>] [--data <folder>]
+  oneclaude serve   provides oneclaude/Pool to every app on the computer,
+                    run by cmod as the mod's program
   oneclaude --version
 
   --config  the proxy's config file, found on its own when left out
@@ -81,6 +83,12 @@ func main() {
 	switch command {
 	case "--version", "-v", "version":
 		fmt.Println(version)
+		return
+	case "serve":
+		if err := runServe(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	case "install", "remove":
 	default:

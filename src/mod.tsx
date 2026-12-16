@@ -1,13 +1,13 @@
-import { BelowPrompt, Dashboard, defineMod, device, http, mods, provide, sessions, settings, type Mod, type Step, type Timer } from '../node_modules/@cmodjs/core/mod.js'
+import { BelowPrompt, Dashboard, defineMod, device, http, mods, sessions, settings, type Mod, type Step, type Timer } from '../node_modules/@cmodjs/core/mod.js'
+import { program } from '../node_modules/@cmodjs/core/jobs/program.js'
 import { slashCommand } from '../node_modules/@cmodjs/core/jobs/slash-command.js'
 import { Box, Input, Text } from '../node_modules/@cmodjs/core/ui/elements.js'
-import type { Account, Blocks, OneclaudeFilter, PoolView, Problem, Reading, Status } from '../types/index.js'
+import type { Blocks, OneclaudeFilter, Problem, Reading, Status } from '../types/index.js'
 import { lineOf, PoolLine } from './components/pool-line.js'
 import { accountsView, showUsage } from './views/accounts.js'
 import { recordOf } from './record.js'
 import { initialState, type OneclaudeState } from './state.js'
-import { barsOf, baseUrlOf, DASHBOARD, FRAME_MS, glide, keyOf, LINE, LOCAL_POOL, openPanel, poolOf, read, reset, retry, saveKey, sharedBlocks, SIGN_IN, type Shown } from './status.js'
-import { optimizePrompt, readUsage } from './usage.js'
+import { barsOf, baseUrlOf, FRAME_MS, glide, keyOf, LINE, LOCAL_POOL, poolOf, read, saveKey, sharedBlocks, type Shown } from './status.js'
 
 // RETRY_MS are the waits before the mod asks a pool that failed it again,
 // doubling from 1 to 16 seconds, as cmod restarts a program, then 16 seconds
@@ -61,26 +61,9 @@ export const oneclaude = defineMod({
       return false
     })
     const view = isDrawnByCmodClaudeCode ? undefined : mod.views.add(accountsView)
-    const accountNamed = (name: string): Account => {
-      const account = mod.state.memory.reading?.status.accounts.find((each) => each.name === name)
-      if (account === undefined) throw new Error(`The pool holds no account ${name}.`)
-      return account
-    }
-    const failWith = (cause: string | undefined): void => {
-      if (cause !== undefined) throw new Error(cause)
-    }
-    const provided = provide('oneclaude/Pool', {
-      status: () => JSON.parse(JSON.stringify({ reading: mod.state.memory.reading, problem: mod.state.memory.problem })) as PoolView,
-      usage: ({ period, by, units }) => readUsage(mod.state.memory.pool, period, by, units),
-      retry: async ({ account }) => failWith(await retry(mod, accountNamed(account))),
-      reset: async ({ account }) => failWith(await reset(mod, accountNamed(account))),
-      openPanel: ({ page }) => openPanel(mod, page === 'dashboard' ? DASHBOARD : SIGN_IN),
-      optimizePrompt: async () => ({ text: await optimizePrompt(mod.state.memory.pool) }),
-    })
-    const tellChange = (): void => {
-      const change = mod.state.memory.reading?.status.change
-      provided.tell('Change', change === undefined ? {} : { change })
-    }
+    // oneclaude's program provides oneclaude/Pool to every app on the
+    // computer: cmod-claude-code, Herdr and the browser.
+    mod.use(program({ command: ['oneclaude', 'serve'], singleInstance: true }))
     // showLine works out what the pool line draws, and assigns it only when it
     // changed, so a status that moves nothing the line shows redraws nothing.
     let received = Date.now()
@@ -93,7 +76,6 @@ export const oneclaude = defineMod({
     const keep = (reading: Reading): void => {
       if (mod.state.memory.reading?.status !== reading.status) received = Date.now()
       mod.state.memory.reading = reading
-      tellChange()
       const saved = mod.state.global.reading
       if (saved === null || saved.status.change !== reading.status.change || saved.status.change === undefined || JSON.stringify(saved.blocks) !== JSON.stringify(reading.blocks)) mod.state.global.reading = reading
     }
@@ -131,7 +113,6 @@ export const oneclaude = defineMod({
     const showProblem = (problem: Problem | null): void => {
       if (mod.state.memory.problem === problem) return
       mod.state.memory.problem = problem
-      tellChange()
       showLine()
     }
     const record = recordOf(mod)

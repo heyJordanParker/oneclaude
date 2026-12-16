@@ -3,7 +3,8 @@
 // dev session shares one home in .target/dev/home, as the sessions of one
 // machine do: its Claude Code config, and its cmod store, which holds
 // oneclaude's install record and a program that refuses to install, so cmod
-// runs no install step. The home holds no Claude login. launchd is shared by
+// runs no install step, and runs only oneclaude serve, from the build
+// make -C cli dist writes. The home holds no Claude login. launchd is shared by
 // every HOME of the account, and a dev home's cmod serve service takes the
 // label of your own, so the home's launchctl refuses, and its cmod serve runs
 // in the tmux session serve instead.
@@ -65,7 +66,8 @@ await link(join(homedir(), '.local/share/cmod/bin/cmod/cmod'), join(store, 'bin/
 await link(cmodBinary, join(store, 'bin/cmod', real, 'cmod'))
 await link(join(store, 'bin/cmod/cmod'), join(store, 'programs/cmod'))
 const program = join(store, 'bin/oneclaude', version, 'oneclaude')
-await write(program, '#!/bin/sh\necho "oneclaude: a dev session never runs oneclaude $*, so it never touches a proxy or a login" >&2\nexit 1\n')
+const built = join(root, '.target/release', `oneclaude-${process.platform}-${process.arch === 'x64' ? 'x64' : process.arch}`)
+await write(program, `#!/bin/sh\nif [ "$1" = serve ]; then exec '${built}' serve; fi\necho "oneclaude: a dev session never runs oneclaude $*, so it never touches a proxy or a login" >&2\nexit 1\n`)
 await chmod(program, 0o755)
 await link(program, join(store, 'programs/oneclaude'))
 const launchctl = join(store, 'programs/launchctl')

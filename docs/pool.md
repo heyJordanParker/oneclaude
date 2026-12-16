@@ -1,6 +1,8 @@
 # Read the pool from another mod
 
-oneclaude provides the interface `oneclaude/Pool` from its session code, so another mod in the same Claude Code session reads what the pool line and the Accounts view show, acts on an account, and hears each change. cmod-claude-code draws the pool line and the Accounts view from it.
+oneclaude's program provides the interface `oneclaude/Pool` to every app on the computer, so a mod in Claude Code, Herdr, or the browser reads what the pool line and the Accounts view show, acts on an account, and hears each change. cmod-claude-code draws the pool line and the Accounts view from it.
+
+The program is `oneclaude serve`, which cmod runs as the mod's one copy on the computer while a Claude Code session runs oneclaude. It follows the pool Claude Code uses, as each session does.
 
 Type the interface in your mod's `types/index.d.ts` with the shape oneclaude's [types/index.d.ts](../types/index.d.ts) gives it, then ask for the provider:
 
@@ -12,14 +14,14 @@ const { reading, problem } = await pool.status()
 pool.onChange({}, async () => draw(await pool.status()))
 ```
 
-`providers` lists no provider until oneclaude runs in the session, so a mod that waits for it listens to `cmod/Providers` `Change`.
+`providers` lists the program, with `mod: 'oneclaude'` and `program: 'oneclaude'`, once a session started it, so a mod that waits for it listens to `cmod/Providers` `Change`.
 
 ## Methods
 
 - `status()` answers `{ reading, problem }`. `reading` is the pool's latest status and the proxy's blocks, or `null` before the pool first answers. `problem` is why the latest ask brought no status, `'proxy-down'`, `'plugin-off'`, or `'unreadable'`, while `reading` stays the last one the pool sent.
 - `usage({ period, by, units })` answers the Usage table the Accounts view shows, or `null` when the pool sends none.
 - `retry({ account })` clears the proxy's blocks on the account and asks Anthropic about it once, as Retry does. `reset({ account })` spends the limit reset Anthropic offers the account, as Reset does. Each takes the account's name, and rejects with the cause the view shows when the pool did nothing.
-- `openPanel({ page })` opens the proxy's panel, `'dashboard'` or `'sign-in'`, logged in with oneclaude's management key, as Open dashboard, Add account, and Sign in do. The key stays inside oneclaude.
+- `openPanel({ page })` opens the proxy's panel, `'dashboard'` or `'sign-in'`, in this computer's browser, logged in with oneclaude's management key, as Open dashboard, Add account, and Sign in do. The key stays inside oneclaude. Over ssh, or on Linux with no display, it rejects, because the computer has no browser to open.
 - `optimizePrompt()` answers `{ text }`, the prompt Optimize usage sends, worded from the last 30 days. Your mod sends it.
 
 ## Events
