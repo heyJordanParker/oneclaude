@@ -1251,8 +1251,8 @@ test('a pool that answers with the same change draws nothing and writes nothing'
   expect(await hintLines(tested)).toBe(line)
 })
 
-test('while cmod-claude-code draws the pool, oneclaude draws no pool line and no Accounts view', async () => {
-  const { tested } = pooled(following, { loaded: ['cmod-claude-code'] })
+test('while cmod-claudecode-ui draws the pool, oneclaude draws no pool line and no Accounts view', async () => {
+  const { tested } = pooled(following, { loaded: ['cmod-claudecode-ui'] })
   expect(await hintLines(tested)).toBe('')
   await tested.type('/accounts')
   await expect(tested.shown.view.lines()).rejects.toThrow()
