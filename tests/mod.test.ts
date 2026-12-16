@@ -1264,7 +1264,8 @@ function blocking(actions: string[], answer: HttpResponse = { status: 200, ok: t
 // poolProvider is the oneclaude/Pool the tested mod provides, called in the
 // context of the mod's own first request, where the imports are the tested
 // mod's. An earlier test's mod binds them again whenever it runs, so a call
-// from the test's own context can reach that mod instead.
+// from the test's own context can reach that mod instead. Each method's
+// answer is cloned as Claude Code clones it between two plugins.
 async function poolProvider(tested: ReturnType<typeof testMod>) {
   const fetch = tested.fakes.http.fetch
   if (fetch === undefined) throw new Error('the test answers no request of oneclaude')
@@ -1282,7 +1283,9 @@ async function poolProvider(tested: ReturnType<typeof testMod>) {
   return new Proxy(found, {
     get: (target, key) => {
       const value: unknown = Reflect.get(target, key)
-      return typeof value === 'function' ? (...args: unknown[]) => within(() => value.apply(target, args)) : value
+      if (typeof value !== 'function') return value
+      const isListener = typeof key === 'string' && /^(on|before)[A-Z]/.test(key)
+      return (...args: unknown[]) => (isListener ? within(() => value.apply(target, args)) : Promise.resolve(within(() => value.apply(target, args))).then((answer) => structuredClone(answer)))
     },
   })
 }

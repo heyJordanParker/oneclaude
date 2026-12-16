@@ -1,7 +1,7 @@
 import { BelowPrompt, Dashboard, defineMod, device, http, mods, provide, sessions, settings, type Mod, type Step, type Timer } from '../node_modules/@cmodjs/core/mod.js'
 import { slashCommand } from '../node_modules/@cmodjs/core/jobs/slash-command.js'
 import { Box, Input, Text } from '../node_modules/@cmodjs/core/ui/elements.js'
-import type { Account, Blocks, OneclaudeFilter, Problem, Reading, Status } from '../types/index.js'
+import type { Account, Blocks, OneclaudeFilter, PoolView, Problem, Reading, Status } from '../types/index.js'
 import { lineOf, PoolLine } from './components/pool-line.js'
 import { accountsView, showUsage } from './views/accounts.js'
 import { recordOf } from './record.js'
@@ -56,7 +56,10 @@ export const oneclaude = defineMod({
     // While cmod-claude-code runs, it draws the pool line and the Accounts
     // view from oneclaude/Pool, so the person swaps between the two by
     // turning it on or off.
-    const isDrawnByCmodClaudeCode = await mods.isLoaded('cmod-claude-code')
+    const isDrawnByCmodClaudeCode = await mods.isLoaded('cmod-claude-code').catch((error: unknown) => {
+      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claude-code runs: ${String(error)}`)
+      return false
+    })
     const view = isDrawnByCmodClaudeCode ? undefined : mod.views.add(accountsView)
     const accountNamed = (name: string): Account => {
       const account = mod.state.memory.reading?.status.accounts.find((each) => each.name === name)
@@ -67,7 +70,7 @@ export const oneclaude = defineMod({
       if (cause !== undefined) throw new Error(cause)
     }
     const provided = provide('oneclaude/Pool', {
-      status: () => ({ reading: mod.state.memory.reading, problem: mod.state.memory.problem }),
+      status: () => JSON.parse(JSON.stringify({ reading: mod.state.memory.reading, problem: mod.state.memory.problem })) as PoolView,
       usage: ({ period, by, units }) => readUsage(mod.state.memory.pool, period, by, units),
       retry: async ({ account }) => failWith(await retry(mod, accountNamed(account))),
       reset: async ({ account }) => failWith(await reset(mod, accountNamed(account))),
