@@ -310,9 +310,19 @@ var installFix = "Install it in Plugins.";
 var secretFix = "Set it in /config, where Claude Code keeps it in your keychain.";
 var pendingStepsMethod = "cmod:pendingSteps";
 var finishStepsMethod = "cmod:finishSteps";
+function instanceFolder(store, mod) {
+  return `${store}/instances/${checkedName(mod)}`;
+}
+function instancePath(store, mod, executable, session) {
+  return `${instanceFolder(store, mod)}/${executable}${session === undefined ? "" : `@${checkedName(session)}`}.json`;
+}
 function developmentPath(store, session) {
   return `${store}/development/${checkedName(session)}.json`;
 }
+function developmentProgramPath(store, session, program) {
+  return `${store}/development/${checkedName(session)}/programs/${checkedName(program)}`;
+}
+var processTypes = ["Interactive", "Background"];
 var interfaceName = /^[a-z0-9][\w.-]*\/[A-Z]\w*$/;
 function serviceFolder(store, mod) {
   return `${store}/services/${checkedName(mod)}`;
@@ -3186,6 +3196,7 @@ function createRouter() {
 // node_modules/@cmodjs/core/runtime/interfaces.js
 var sessionsInterface = "cmod/Sessions";
 var styleInterface = "cmod/Style";
+var programsInterface = "cmod/Programs";
 var filesInterface = "cmod/Files";
 var boardInterface = "cmod/Board";
 var interfaceMethods = { providers: "cmod:providers", provider: "cmod:provider", provided: "cmod:provided", listen: "cmod:listenProvided", unlisten: "cmod:unlistenProvided", tell: "cmod:tellProvided", ask: "cmod:askProvided", heard: "cmod:heard" };
@@ -3613,6 +3624,12 @@ function isStoppedFromOutside(error) {
 }
 function spawnCmod(claude, args, session, env = {}) {
   return claude.process.spawn({ argv: ["cmod", ...args], env: { ...env, CLAUDE_CODE_SESSION_ID: session } });
+}
+async function isHeld(claude, lock, staleMs) {
+  const now = await claude.clock.now();
+  const holders = await claude.fs.list(lock).catch(ifMissing([]));
+  const touched = await Promise.all(holders.map(async ({ name }) => (await claude.fs.stat(`${lock}/${name}`).catch(ifMissing(undefined)))?.mtimeMs ?? 0));
+  return touched.some((at) => now - at < staleMs);
 }
 async function cmodStore(claude) {
   return storeFolder({ HOME: await claude.env.home(), XDG_DATA_HOME: await claude.env.dataHome() });
@@ -7757,17 +7774,293 @@ function defineMod(definition) {
   return definition;
 }
 
+// node_modules/@cmodjs/core/jobs/program.js
+import { basename as basename3 } from "./cmod-vendor.js";
+var backoffSeconds = [1, 2, 4, 8, 16];
+var leaseCheckMs = 60000;
+var staleMs = 15000;
+var retryWithinMs = 1000;
+var provideWithinMs = 60000;
+function program(options) {
+  const { command, environment, singleInstance = false, isService = false, isWebApp = false, processType, socket } = options;
+  return ({ mod, announce, reserveName }) => {
+    const { claude, report, spawnCmod, isInstalledCopy, interfaces } = engineOf(mod);
+    const [executable] = command;
+    if (executable === undefined)
+      throw new Error(`${mod.name}: the program has no command. Name the program on PATH and its arguments, such as ['preview-server', '--port', '0'].`);
+    if (isService)
+      for (const type of ["program", "service"])
+        reserveName(type, basename3(executable), `${mod.name}: the service ${executable} is already added. Give each isService program its own executable.`);
+    else if (singleInstance)
+      reserveName("program", basename3(executable), `${mod.name}: the single instance of ${executable} is already added. Give each singleInstance program its own executable.`);
+    const isElected = singleInstance || isService;
+    if (isWebApp && !isElected)
+      throw new Error(`${mod.name}: the web app ${executable} runs a copy per session, and your tailnet reaches one copy per computer. Add singleInstance: true or isService: true.`);
+    if (processType !== undefined && !processTypes.includes(processType))
+      throw new Error(`${mod.name}: ${executable}'s processType is ${String(processType)}. Give ${processTypes.join(" or ")}.`);
+    if (processType !== undefined && !isService)
+      throw new Error(`${mod.name}: ${executable}'s processType names the launchd class of a service. Add isService: true.`);
+    if (socket !== undefined && !isService)
+      throw new Error(`${mod.name}: ${executable}'s socket is held by a service manager. Add isService: true.`);
+    const holderFlags = isWebApp ? ["--web-app"] : [];
+    const serviceClass = [...processType === undefined ? [] : ["--process-type", processType], ...socket === undefined ? [] : ["--socket", socket]];
+    const request = { argv: command, env: { CMOD_DATA: mod.dataFolder, CMOD_CACHE: mod.cacheFolder, ...environment } };
+    let state = "stopped";
+    let address;
+    let failure;
+    let exits = 0;
+    const waiting = [];
+    const failing = new Set;
+    let isFollowing = false;
+    let isWatching = false;
+    let instance;
+    let leaseCheck;
+    let development;
+    const isSharedProcess = isService && mod.name === cmodPluginName;
+    const developmentSession = () => development ??= (async () => {
+      if (isSharedProcess)
+        return;
+      const session = await claude.session.id();
+      const listed = await claude.fs.read(developmentPath(await cmodStore(claude), session)).catch(ifMissing(undefined));
+      if (listed === undefined)
+        return;
+      const { pluginDirs } = JSON.parse(listed);
+      const root = (await claude.fs.stat(claude.plugin.root, { resolve: true })).realPath;
+      return Array.isArray(pluginDirs) && pluginDirs.includes(root) ? session : undefined;
+    })();
+    const developmentBuild = async (session) => {
+      if (session === undefined)
+        return;
+      const build = developmentProgramPath(await cmodStore(claude), session, basename3(executable));
+      return (await claude.fs.stat(build).catch(ifMissing(undefined)))?.kind === "file" ? build : undefined;
+    };
+    const spawn = async (isOwnService, session) => {
+      if (isOwnService)
+        return spawnCmod(["program", mod.name, ...holderFlags, "--service", ...serviceClass, ...Object.keys(environment ?? {}).flatMap((name) => ["--env", name]), "--", ...command], environment);
+      const developing = session === undefined ? [] : ["--development", session];
+      if (isElected)
+        return spawnCmod(["program", mod.name, ...holderFlags, ...developing, "--no-wait", "--", ...command], environment);
+      const build = await developmentBuild(session);
+      return claude.process.spawn(build === undefined ? request : { ...request, argv: [build, ...command.slice(1)] });
+    };
+    const instanceFile = () => instance ??= Promise.all([cmodStore(claude), isElected ? developmentSession() : undefined]).then(([store, session]) => instancePath(store, mod.name, basename3(executable), session));
+    const following = (run) => void run.catch((error) => report({ id: `program:${executable}:follow`, message: `Could not follow the ${executable} program`, error }));
+    const stop = (reason) => {
+      address = undefined;
+      state = "fatal";
+      failure = new Error(`${mod.name}: the ${executable} program stopped: ${reason}`);
+      const retry = () => {
+        exits = 0;
+        failure = undefined;
+        start();
+      };
+      report({ id: `program:${executable}`, message: `The ${executable} program stopped`, description: reason, retry });
+      for (const waiter of waiting.splice(0))
+        waiter.reject(failure);
+      for (const fail of failing)
+        fail(failure);
+      failing.clear();
+    };
+    const ownProvider = async (name) => {
+      const session = await developmentSession();
+      const found = await claude.cmod.call({ to: cmodPluginName, method: interfaceMethods.provider, input: { interface: name, mod: mod.name, program: basename3(executable), ...session === undefined ? {} : { session } } });
+      if (found === null)
+        return;
+      return (await interfaces.providers(name)).find((each) => each["mod"] === found.mod && each["program"] === found.program && each["session"] === found.session && each["device"]?.id === found.device?.id);
+    };
+    const providedHere = async (name) => {
+      const deadline = await claude.clock.now() + provideWithinMs;
+      while (state !== "fatal") {
+        const asked = await claude.clock.now();
+        const own = await ownProvider(name).catch((error) => {
+          if (isUnanswered(error))
+            return;
+          throw error;
+        });
+        if (own !== undefined)
+          return own;
+        const waited = await claude.clock.now() - asked;
+        if (waited < providerHoldMs)
+          await new Promise((resolve) => claude.clock.after(providerHoldMs - waited, resolve));
+        if (await claude.clock.now() >= deadline)
+          throw new Error(`${mod.name}: the ${executable} program did not provide ${name} within ${provideWithinMs / 1000} s, and it is ${state}.`);
+      }
+      throw failure;
+    };
+    const recordedInstance = async (file) => {
+      const recorded = await claude.fs.read(file).catch(ifMissing(undefined));
+      if (recorded === undefined)
+        return;
+      const instance = JSON.parse(recorded);
+      const next = typeof instance.address === "string" ? addressOf(instance.address.trim()) : undefined;
+      if (next === undefined)
+        return {};
+      return { address: typeof instance.tailnetUrl === "string" ? { ...next, tailnetUrl: instance.tailnetUrl } : next };
+    };
+    const show = (next) => {
+      address = next;
+      state = "running";
+      exits = 0;
+      for (const waiter of waiting.splice(0))
+        waiter.resolve(next);
+    };
+    const noAddress = () => new Error(`${mod.name}: the ${executable} program printed no address, because it only provides interfaces. Reach them through provider(name).`);
+    const started = () => {
+      if (state !== "starting")
+        return;
+      state = "running";
+      exits = 0;
+      for (const waiter of waiting.splice(0))
+        waiter.reject(noAddress());
+    };
+    const checkLease = (file) => leaseCheck ??= (async () => {
+      if (!isFollowing || await isHeld(claude, `${file}.lock`, staleMs))
+        return;
+      isFollowing = false;
+      start();
+    })().finally(() => {
+      leaseCheck = undefined;
+    });
+    const track = async (file) => {
+      if (!isFollowing)
+        return;
+      const instance = await recordedInstance(file);
+      if (instance?.address !== undefined)
+        return show(instance.address);
+      if (instance !== undefined)
+        return started();
+      address = undefined;
+      state = "starting";
+      claude.clock.after(Math.random() * retryWithinMs, () => following(checkLease(file)));
+    };
+    let trackedMs;
+    const trackChanged = async (file) => {
+      const changedMs = (await claude.fs.stat(file).catch(ifMissing(undefined)))?.mtimeMs;
+      if (changedMs === undefined || changedMs === trackedMs)
+        return;
+      trackedMs = changedMs;
+      await track(file);
+    };
+    const follow = async (file) => {
+      isFollowing = true;
+      if (!isWatching) {
+        isWatching = true;
+        const programs = interfaces.serveProvider(programsInterface);
+        programs.onChange({ mod: mod.name, program: basename3(executable) }, () => following(track(file)));
+        claude.clock.every(leaseCheckMs, () => following(checkLease(file).then(() => isFollowing && state === "starting" ? trackChanged(file) : undefined)));
+      }
+      await track(file);
+    };
+    const start = async () => {
+      isFollowing = false;
+      address = undefined;
+      state = "starting";
+      let pending = "";
+      let lastError = "";
+      let isShown = false;
+      try {
+        const session = await developmentSession();
+        const isOwnService = isService && session === undefined && await isInstalledCopy();
+        if (isElected && !isOwnService) {
+          const file = await instanceFile();
+          if (await isHeld(claude, `${file}.lock`, staleMs))
+            return await follow(file);
+        }
+        for await (const piece of await spawn(isOwnService, session)) {
+          if (piece.stream === "stderr") {
+            lastError = piece.text.trim().split(`
+`).at(-1) ?? lastError;
+            continue;
+          }
+          if (isShown)
+            continue;
+          const lines = `${pending}${piece.text}`.split(`
+`);
+          pending = lines.pop() ?? "";
+          for (const line of lines.slice(0, 1)) {
+            if (isElected && line.trim() === "held")
+              return await follow(await instanceFile());
+            isShown = true;
+            const next = addressOf(line.trim());
+            if (isElected && line.trim() === "provided")
+              started();
+            else if (next === undefined) {
+              stop(`its first line is "${line.trim()}". Write 127.0.0.1:<port> or unix:<socket path> as the first line on standard output.`);
+              return;
+            } else
+              show(isWebApp ? (await recordedInstance(await instanceFile()))?.address ?? next : next);
+          }
+        }
+      } catch (error) {
+        lastError = messageOf(error);
+      }
+      address = undefined;
+      exits += 1;
+      const wait = backoffSeconds[exits - 1];
+      if (wait === undefined) {
+        stop(`it did not start again after ${backoffSeconds.length} tries: ${lastError === "" ? "no standard error" : lastError}.`);
+        return;
+      }
+      state = "backoff";
+      claude.clock.after(wait * 1000, () => void start());
+    };
+    const answer = () => {
+      if (state === "running")
+        return address === undefined ? Promise.reject(noAddress()) : Promise.resolve(address);
+      if (state === "fatal")
+        return Promise.reject(failure);
+      if (state === "stopped")
+        start();
+      return new Promise((resolve, reject) => waiting.push({ resolve, reject }));
+    };
+    announce(`the ${executable} program`);
+    claude.session.surfaces().then((surfaces) => {
+      if (surfaces.length > 0 && state === "stopped")
+        start();
+    });
+    return {
+      get state() {
+        return state;
+      },
+      ready() {
+        return state === "running" && isFollowing ? instanceFile().then(track).then(answer) : answer();
+      },
+      provider(name) {
+        if (!isElected)
+          return Promise.reject(new Error(`${mod.name}: provider(${name}) needs the ${executable} program to run as singleInstance or isService, because only one copy of a program can provide an interface.`));
+        if (state === "fatal")
+          return Promise.reject(failure);
+        if (state === "stopped")
+          start();
+        return new Promise((resolve, reject) => {
+          failing.add(reject);
+          providedHere(name).then((own) => resolve(own), reject).finally(() => failing.delete(reject));
+        });
+      }
+    };
+  };
+}
+function addressOf(line) {
+  const tcp = /^127\.0\.0\.1:(\d{1,5})$/.exec(line);
+  if (tcp !== null)
+    return { url: `http://127.0.0.1:${tcp[1]}` };
+  const unix = /^unix:(\/.+)$/.exec(line);
+  if (unix?.[1] !== undefined)
+    return { url: "http://localhost", socketPath: unix[1] };
+  return;
+}
+
 // node_modules/@cmodjs/core/jobs/slash-command.js
 import { parse as parse2 } from "./cmod-vendor.js";
 
 // node_modules/@cmodjs/core/jobs/permissions/find-project-scope.js
-import { basename as basename3, dirname as dirname2, resolve as resolve6 } from "./cmod-vendor.js";
+import { basename as basename4, dirname as dirname2, resolve as resolve6 } from "./cmod-vendor.js";
 
 // node_modules/@cmodjs/core/utils/matches-glob.js
 import { picomatch as picomatch2 } from "./cmod-vendor.js";
 
 // node_modules/@cmodjs/core/jobs/permissions/match-target.js
-import { basename as basename4 } from "./cmod-vendor.js";
+import { basename as basename5 } from "./cmod-vendor.js";
 
 // node_modules/@cmodjs/core/jobs/context.js
 function withinDeadline(mod, deadline, subject, run) {
@@ -7832,7 +8125,7 @@ function oneLine(error) {
   return messageOf(error).replace(/\s*\n\s*/g, " ");
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-gAT1n6/release/src/status.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/status.ts
 var LOCAL_POOL = "http://127.0.0.1:8317";
 async function baseUrlOf() {
   const env = (await settings.user.read())["env"];
@@ -8109,7 +8402,7 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-gAT1n6/release/src/components/pool-bar.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/components/pool-bar.tsx
 var STEPS = BAR_WIDTH * 8;
 var stepped = (share) => Math.round(share * STEPS) / STEPS;
 function steppedBar(shown) {
@@ -8135,7 +8428,7 @@ function drawCells(cells) {
   }, cell.text));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-gAT1n6/release/src/components/pool-line.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/components/pool-line.tsx
 var PACE_COLORS = {
   on: undefined,
   under: "success",
@@ -8234,7 +8527,7 @@ function PoolLine({ line, isOpen, onToggle, onTrouble }) {
   }))));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-gAT1n6/release/src/components/weekly-resets.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/components/weekly-resets.tsx
 var DAYS = 8;
 var HOUR_MS = 60 * 60 * 1000;
 var DAY_MS = 24 * HOUR_MS;
@@ -8322,7 +8615,7 @@ function WeeklyResets({ calendar, width }) {
   ]));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-gAT1n6/release/src/usage.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/usage.ts
 var PERIODS = [["quarter", "90 days"], ["month", "30 days"], ["week", "7 days"], ["yesterday", "Yesterday"], ["today", "Today"]];
 var BREAKDOWNS = [["account", "Account"], ["model", "Model"], ["agent", "Agent"], ["project", "Project"], ["time", "Time"]];
 var UNITS = [["cost", "Cost"], ["tokens", "Tokens"]];
@@ -8410,7 +8703,10 @@ function dailyChart(table, units) {
   });
   return { peak: amount(peak, units), rows, first: dayLabel(table.days[0]?.day ?? table.today), last: dayLabel(table.days.at(-1)?.day ?? table.today) };
 }
-function optimizePrompt(pool, agents, projects, models) {
+async function optimizePrompt(pool) {
+  const [agents, projects, models] = await Promise.all(["agent", "project", "model"].map((by) => readUsage(pool, "month", by, "cost")));
+  if (!agents || !projects || !models)
+    throw new Error("oneclaude could not read the usage");
   const lines = (table) => table.rows.filter((row) => totalOf(row, "cost") > 0).slice(0, 12).map((row) => {
     const cached = cachedOf(row.tokens);
     return `- ${row.label}: ${money(totalOf(row, "cost"))} (cache writes ${money(row.cost.cache_write)}, cache reads ${money(row.cost.cache_read)}, output ${money(row.cost.output)}, input ${money(row.cost.input)}), ${tokenCount(totalOf(row, "tokens"))} tokens${cached === undefined ? "" : `, ${percent(cached)} from cache`}`;
@@ -8434,7 +8730,7 @@ function optimizePrompt(pool, agents, projects, models) {
 `);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-gAT1n6/release/src/views/accounts.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/views/accounts.tsx
 var COMBINED = "Combined usage";
 var GAP2 = 2;
 var INSET = 3;
@@ -8848,13 +9144,15 @@ function Optimize({ mod }) {
     }));
   }
   const send = async () => {
-    const [agents, projects, models] = await Promise.all(["agent", "project", "model"].map((by) => readUsage(mod.state.memory.pool, "month", by, "cost")));
+    const text = await optimizePrompt(mod.state.memory.pool).catch(() => {
+      return;
+    });
     mod.state.memory.isConfirming = false;
-    if (!agents || !projects || !models) {
+    if (text === undefined) {
       mod.toast.error("oneclaude could not read the usage, so nothing was sent");
       return;
     }
-    await sessions.current.send({ type: Prompt, text: optimizePrompt(mod.state.memory.pool, agents, projects, models) });
+    await sessions.current.send({ type: Prompt, text });
   };
   return /* @__PURE__ */ h(Box, {
     flexDirection: "column"
@@ -8931,7 +9229,7 @@ function LogSection({ log }) {
   ]);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-gAT1n6/release/src/record.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/record.ts
 function checked(input) {
   const { name, url, responses, timeoutSeconds, failOpen, observabilityMode } = input;
   if (typeof name !== "string" || name === "")
@@ -9016,14 +9314,14 @@ function recordOf2(mod) {
   };
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-gAT1n6/release/src/state.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/state.ts
 var initialState = {
   memory: { pool: LOCAL_POOL, reading: null, problem: null, line: { kind: "waiting", problem: null }, isOpen: false, shown: {}, usage: { period: "month", by: "account", units: "cost" }, table: null, isConfirming: false, resetting: null, keyAnswer: null },
   session: { filters: [] },
   global: { reading: null }
 };
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-gAT1n6/release/src/mod.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/mod.tsx
 var RETRY_MS = [1000, 2000, 4000, 8000, 16000];
 async function checkKey(mod, key) {
   mod.state.memory.pool = await poolOf();
@@ -9061,7 +9359,12 @@ var oneclaude = defineMod({
   async setup(mod) {
     mod.state.memory.reading ??= mod.state.global.reading;
     mod.state.memory.line = lineOf(mod.state.memory.reading, null, undefined);
-    const view = mod.views.add(accountsView);
+    const isDrawnByCmodClaudeCode = await mods.isLoaded("cmod-claude-code").catch((error) => {
+      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claude-code runs: ${String(error)}`);
+      return false;
+    });
+    const view = isDrawnByCmodClaudeCode ? undefined : mod.views.add(accountsView);
+    mod.use(program({ command: ["oneclaude", "serve"], singleInstance: true }));
     let received = Date.now();
     const nowOf = (reading) => reading === null ? undefined : new Date(Date.parse(reading.status.now) + Date.now() - received).toISOString();
     const showLine = () => {
@@ -9111,6 +9414,12 @@ var oneclaude = defineMod({
       if (await baseUrlOf() === undefined)
         await settings.user.update({ env: { ANTHROPIC_BASE_URL: LOCAL_POOL } });
     };
+    const showProblem = (problem) => {
+      if (mod.state.memory.problem === problem)
+        return;
+      mod.state.memory.problem = problem;
+      showLine();
+    };
     const record = recordOf2(mod);
     let blocksShown;
     let blocksWanted = { change: undefined, isReader: false };
@@ -9139,13 +9448,15 @@ var oneclaude = defineMod({
     };
     let usageReading;
     const draw = (status) => {
-      mod.state.memory.problem = null;
+      showProblem(null);
       keep({ status, blocks: blocksShown?.blocks ?? mod.state.memory.reading?.blocks ?? {} });
       showLine();
       animate();
       showBlocks(status);
       record.send();
       useProxy();
+      if (view === undefined)
+        return;
       if (mod.state.memory.isOpen !== view.isOpen)
         mod.state.memory.isOpen = view.isOpen;
       if (view.isOpen)
@@ -9163,15 +9474,13 @@ var oneclaude = defineMod({
       const within = mod.state.memory.reading?.status.answers_within_ms;
       const silence = within === undefined ? undefined : mod.after(within, () => {
         mod.log(`${pool} sent no status within ${within} ms`);
-        mod.state.memory.problem = "proxy-down";
-        showLine();
+        showProblem("proxy-down");
       });
       const answer = await read(pool, after, machineId).finally(() => silence?.stop());
       if (!("problem" in answer))
         return answer.status;
       mod.log(`${pool} brought no status: ${answer.cause}`);
-      mod.state.memory.problem = answer.problem;
-      showLine();
+      showProblem(answer.problem);
       return;
     };
     const pause = (ms) => new Promise((resolve) => void mod.after(ms, resolve));
@@ -9190,10 +9499,7 @@ var oneclaude = defineMod({
         }
         failures = 0;
         if (after !== undefined && status.change === after) {
-          if (mod.state.memory.problem !== null) {
-            mod.state.memory.problem = null;
-            showLine();
-          }
+          showProblem(null);
           continue;
         }
         after = status.change;
@@ -9203,6 +9509,8 @@ var oneclaude = defineMod({
       }
     };
     const toggle = async () => {
+      if (view === undefined)
+        return;
       if (!view.isOpen) {
         mod.state.memory.isConfirming = false;
         showUsage(mod);
@@ -9213,22 +9521,24 @@ var oneclaude = defineMod({
       if (mod.state.memory.isOpen !== view.isOpen)
         mod.state.memory.isOpen = view.isOpen;
     };
-    const showTrouble = async (key) => {
-      if (!view.isOpen)
-        await toggle();
-      await view.scrollTo({ key }, { block: "start" });
-    };
-    mod.widgets.add({
-      id: "pool",
-      title: "Pool usage",
-      areas: [BelowPrompt, Dashboard],
-      render: (current) => /* @__PURE__ */ h(PoolLine, {
-        line: current.state.memory.line,
-        isOpen: current.state.memory.isOpen,
-        onToggle: toggle,
-        onTrouble: showTrouble
-      })
-    });
+    if (view !== undefined) {
+      const showTrouble = async (key) => {
+        if (!view.isOpen)
+          await toggle();
+        await view.scrollTo({ key }, { block: "start" });
+      };
+      mod.widgets.add({
+        id: "pool",
+        title: "Pool usage",
+        areas: [BelowPrompt, Dashboard],
+        render: (current) => /* @__PURE__ */ h(PoolLine, {
+          line: current.state.memory.line,
+          isOpen: current.state.memory.isOpen,
+          onToggle: toggle,
+          onTrouble: showTrouble
+        })
+      });
+    }
     mod.use(slashCommand({
       name: "accounts",
       description: "Show every Claude account: combined usage, pace, agents and the log",
@@ -9258,7 +9568,7 @@ var oneclaude = defineMod({
   }
 });
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-gAT1n6/release/hooks/register.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, oneclaude, options);
 }

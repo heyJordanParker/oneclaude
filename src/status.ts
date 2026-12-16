@@ -1,6 +1,7 @@
 import { clipboard, fs, http, process, settings, type HttpResponse, type Mod } from '../node_modules/@cmodjs/core/mod.js'
 import type { Color } from '../node_modules/@cmodjs/core/ui/elements.js'
 import type { OneclaudeState } from './state.js'
+import type { Account, Block, Blocks, Codex, Family, Problem, Status } from '../types/index.js'
 
 // LOCAL_POOL is the pool oneclaude installs on this machine, where it points
 // Claude Code when nothing else is set.
@@ -83,91 +84,6 @@ export async function manage(mod: Mod<OneclaudeState>, key: string, path: string
   return response
 }
 
-export type Family = 'opus' | 'sonnet' | 'haiku' | 'fable'
-
-export type Pool = {
-  readonly used: number
-  readonly even: number
-  readonly pace?: number
-  readonly next_refill?: string
-  readonly refill_gain: number
-  readonly agents: number
-  readonly accounts: number
-  readonly known: number
-  readonly limit_reached: boolean
-}
-
-export type Account = {
-  readonly name: string
-  readonly auth_index?: string
-  readonly plan?: string
-  readonly known: boolean
-  readonly used: number
-  readonly resets_at?: string
-  readonly observed_at?: string
-  readonly projected: boolean
-  readonly empty: boolean
-  readonly signed_out: boolean
-  readonly signs_out_at?: string
-  readonly refused?: string
-  readonly throttled_at?: string
-  readonly reset?: Reset
-  readonly agents: Readonly<Partial<Record<Family, number>>>
-  readonly limits: Readonly<Partial<Record<Family, number>>>
-}
-
-// A Reset is a limit reset Anthropic offers an account that refills its week:
-// its label, how many are left, and when they expire.
-export type Reset = { readonly label: string; readonly left: number; readonly expires: string }
-
-// A LogEntry is one event that changed where requests go, worded by the
-// plugin.
-export type LogEntry = {
-  readonly at: string
-  readonly level: 'WARN' | 'INFO'
-  readonly text: string
-}
-
-// A Codex account the proxy holds. oneclaude routes none of its requests and
-// shows only its weekly usage.
-export type Codex = {
-  readonly name: string
-  readonly known: boolean
-  readonly used: number
-  readonly resets_at?: string
-  readonly projected: boolean
-  readonly empty: boolean
-}
-
-// change counts the changes to the status, and blocks_change the events that
-// may have changed the proxy's blocks. answers_within_ms is when the answer
-// to status.json?after=<change> comes at the latest. reads_blocks marks the
-// one answer per machine whose session reads the blocks of its blocks change.
-// The plugin of oneclaude 0.9.3 and earlier sends none of them, and answers
-// at once.
-export type Status = {
-  readonly version: string
-  readonly now: string
-  readonly change?: number
-  readonly blocks_change?: number
-  readonly answers_within_ms?: number
-  readonly reads_blocks?: boolean
-  readonly pool: Pool
-  readonly accounts: readonly Account[]
-  readonly codex: readonly Codex[]
-  readonly log: readonly LogEntry[]
-}
-
-// A Block is a cooldown the proxy holds on an account, for one model or for
-// all of them, until it ends. Blocks maps each account's auth_index to its
-// blocks.
-export type Block = { readonly model?: string; readonly until: string; readonly reason: string }
-
-export type Blocks = Readonly<Record<string, readonly Block[]>>
-
-export type Problem = 'proxy-down' | 'plugin-off' | 'unreadable'
-
-export type Reading = { readonly status: Status; readonly blocks: Blocks }
 
 export const PROBLEMS: Readonly<Record<Problem, string>> = {
   'proxy-down': 'pool unreachable',

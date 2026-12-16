@@ -1,7 +1,6 @@
-import { LOCAL_POOL, type Problem, type Reading, type Shown } from './status.js'
+import { LOCAL_POOL, type Shown } from './status.js'
 import type { Line } from './components/pool-line.js'
-import type { OneclaudeFilter } from '../types/index.js'
-import type { Breakdown, Period, Units, UsageTable } from './usage.js'
+import type { Breakdown, OneclaudeFilter, Period, Problem, Reading, Units, UsageTable } from '../types/index.js'
 
 // UsageView is what the Usage table shows: its period, its breakdown, and
 // whether its cells are dollars or tokens.

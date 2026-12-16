@@ -2,6 +2,12 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.11]
+
+### Added
+- Other mods read and act on the pool through the `oneclaude/Pool` interface, which oneclaude's program provides to every app on the computer: Claude Code, Herdr, and the browser. It answers what the pool line and the Accounts view show, any Usage table, Retry, Reset, the panel, and the Optimize usage prompt, and tells each change.
+- While cmod-claude-code runs in a session, it draws the pool line and the Accounts view there, and oneclaude draws neither, so turning cmod-claude-code on or off swaps between the two.
+
 ## [0.13.10]
 
 ### Fixed
