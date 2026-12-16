@@ -8125,7 +8125,7 @@ function oneLine(error) {
   return messageOf(error).replace(/\s*\n\s*/g, " ");
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/status.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-eFXnKI/release/src/status.ts
 var LOCAL_POOL = "http://127.0.0.1:8317";
 async function baseUrlOf() {
   const env = (await settings.user.read())["env"];
@@ -8402,7 +8402,7 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/components/pool-bar.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-eFXnKI/release/src/components/pool-bar.tsx
 var STEPS = BAR_WIDTH * 8;
 var stepped = (share) => Math.round(share * STEPS) / STEPS;
 function steppedBar(shown) {
@@ -8428,7 +8428,7 @@ function drawCells(cells) {
   }, cell.text));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/components/pool-line.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-eFXnKI/release/src/components/pool-line.tsx
 var PACE_COLORS = {
   on: undefined,
   under: "success",
@@ -8527,7 +8527,7 @@ function PoolLine({ line, isOpen, onToggle, onTrouble }) {
   }))));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/components/weekly-resets.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-eFXnKI/release/src/components/weekly-resets.tsx
 var DAYS = 8;
 var HOUR_MS = 60 * 60 * 1000;
 var DAY_MS = 24 * HOUR_MS;
@@ -8615,7 +8615,7 @@ function WeeklyResets({ calendar, width }) {
   ]));
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/usage.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-eFXnKI/release/src/usage.ts
 var PERIODS = [["quarter", "90 days"], ["month", "30 days"], ["week", "7 days"], ["yesterday", "Yesterday"], ["today", "Today"]];
 var BREAKDOWNS = [["account", "Account"], ["model", "Model"], ["agent", "Agent"], ["project", "Project"], ["time", "Time"]];
 var UNITS = [["cost", "Cost"], ["tokens", "Tokens"]];
@@ -8730,7 +8730,7 @@ async function optimizePrompt(pool) {
 `);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/views/accounts.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-eFXnKI/release/src/views/accounts.tsx
 var COMBINED = "Combined usage";
 var GAP2 = 2;
 var INSET = 3;
@@ -9229,7 +9229,7 @@ function LogSection({ log }) {
   ]);
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/record.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-eFXnKI/release/src/record.ts
 function checked(input) {
   const { name, url, responses, timeoutSeconds, failOpen, observabilityMode } = input;
   if (typeof name !== "string" || name === "")
@@ -9314,14 +9314,14 @@ function recordOf2(mod) {
   };
 }
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/state.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-eFXnKI/release/src/state.ts
 var initialState = {
   memory: { pool: LOCAL_POOL, reading: null, problem: null, line: { kind: "waiting", problem: null }, isOpen: false, shown: {}, usage: { period: "month", by: "account", units: "cost" }, table: null, isConfirming: false, resetting: null, keyAnswer: null },
   session: { filters: [] },
   global: { reading: null }
 };
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/src/mod.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-eFXnKI/release/src/mod.tsx
 var RETRY_MS = [1000, 2000, 4000, 8000, 16000];
 async function checkKey(mod, key) {
   mod.state.memory.pool = await poolOf();
@@ -9359,11 +9359,11 @@ var oneclaude = defineMod({
   async setup(mod) {
     mod.state.memory.reading ??= mod.state.global.reading;
     mod.state.memory.line = lineOf(mod.state.memory.reading, null, undefined);
-    const isDrawnByCmodClaudeCode = await mods.isLoaded("cmod-claude-code").catch((error) => {
-      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claude-code runs: ${String(error)}`);
+    const isDrawnByClaudecodeUi = await mods.isLoaded("cmod-claudecode-ui").catch((error) => {
+      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claudecode-ui runs: ${String(error)}`);
       return false;
     });
-    const view = isDrawnByCmodClaudeCode ? undefined : mod.views.add(accountsView);
+    const view = isDrawnByClaudecodeUi ? undefined : mod.views.add(accountsView);
     mod.use(program({ command: ["oneclaude", "serve"], singleInstance: true }));
     let received = Date.now();
     const nowOf = (reading) => reading === null ? undefined : new Date(Date.parse(reading.status.now) + Date.now() - received).toISOString();
@@ -9568,7 +9568,7 @@ var oneclaude = defineMod({
   }
 });
 
-// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-LN9c5p/release/hooks/register.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-eFXnKI/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, oneclaude, options);
 }

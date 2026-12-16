@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.12]
+
+### Changed
+- oneclaude steps aside for cmod-claudecode-ui, the new name of cmod-claude-code, so a session with it loaded shows only its pool line and Accounts view.
+
 ## [0.13.11]
 
 ### Added
