@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.13]
+
+### Changed
+- oneclaude steps aside for cmod-claude-code again, as the plugin keeps that name.
+
 ## [0.13.12]
 
 ### Changed
