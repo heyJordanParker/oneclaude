@@ -1,6 +1,6 @@
 # Read the pool from another mod
 
-oneclaude's program provides the interface `oneclaude/Pool` to every app on the computer, so a mod in Claude Code, Herdr, or the browser reads what the pool line and the Accounts view show, acts on an account, and hears each change. cmod-claudecode-ui draws the pool line and the Accounts view from it.
+oneclaude's program provides the interface `oneclaude/Pool` to every app on the computer, so a mod in Claude Code, Herdr, or the browser reads what the pool line and the Accounts view show, acts on an account, and hears each change. cmod-claude-code draws the pool line and the Accounts view from it.
 
 The program is `oneclaude serve`, which cmod runs as the mod's one copy on the computer while a Claude Code session runs oneclaude. It follows the pool Claude Code uses, as each session does.
 
@@ -28,6 +28,6 @@ pool.onChange({}, async () => draw(await pool.status()))
 
 - `Change` is told each time the reading or the problem changes, with the status's `change` when the plugin counts its changes.
 
-## While cmod-claudecode-ui runs
+## While cmod-claude-code runs
 
-While cmod-claudecode-ui is loaded in a session, oneclaude adds no pool line and no Accounts view there, so turning cmod-claudecode-ui on or off in `/plugin` swaps between the two. `/accounts` stays oneclaude's command.
+While cmod-claude-code is loaded in a session, oneclaude adds no pool line and no Accounts view there, so turning cmod-claude-code on or off in `/plugin` swaps between the two. `/accounts` stays oneclaude's command.

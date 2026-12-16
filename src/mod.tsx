@@ -53,16 +53,16 @@ export const oneclaude = defineMod({
   async setup(mod) {
     mod.state.memory.reading ??= mod.state.global.reading
     mod.state.memory.line = lineOf(mod.state.memory.reading, null, undefined)
-    // While cmod-claudecode-ui runs, it draws the pool line and the Accounts
+    // While cmod-claude-code runs, it draws the pool line and the Accounts
     // view from oneclaude/Pool, so the person swaps between the two by
     // turning it on or off.
-    const isDrawnByClaudecodeUi = await mods.isLoaded('cmod-claudecode-ui').catch((error: unknown) => {
-      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claudecode-ui runs: ${String(error)}`)
+    const isDrawnByCmodClaudeCode = await mods.isLoaded('cmod-claude-code').catch((error: unknown) => {
+      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claude-code runs: ${String(error)}`)
       return false
     })
-    const view = isDrawnByClaudecodeUi ? undefined : mod.views.add(accountsView)
+    const view = isDrawnByCmodClaudeCode ? undefined : mod.views.add(accountsView)
     // oneclaude's program provides oneclaude/Pool to every app on the
-    // computer: cmod-claudecode-ui, Herdr and the browser.
+    // computer: cmod-claude-code, Herdr and the browser.
     mod.use(program({ command: ['oneclaude', 'serve'], singleInstance: true }))
     // showLine works out what the pool line draws, and assigns it only when it
     // changed, so a status that moves nothing the line shows redraws nothing.
