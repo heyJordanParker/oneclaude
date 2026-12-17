@@ -20,30 +20,33 @@ var periods = map[string]struct{ from, days int }{
 }
 
 // The time breakdown steps by the hour over one day, by the week over 90
-// days, and by the day otherwise.
+// days, and by the day otherwise. The minute breakdown steps one day by the
+// minute, and a longer period as the time breakdown does.
 const (
-	byTime = "time"
-	byHour = "hour"
-	byDay  = "day"
-	byWeek = "week"
+	byTime   = "time"
+	byMinute = "minute"
+	byHour   = "hour"
+	byDay    = "day"
+	byWeek   = "week"
 )
 
-var breakdowns = []string{"account", "model", "agent", "project", byTime}
+var breakdowns = []string{"account", "model", "agent", "project", "session", byTime, byMinute}
 
 // totals name the Usage table's last row for each breakdown, and for each
 // step of time.
-var totals = map[string]string{"account": "All accounts", "model": "All models", "agent": "All agents", "project": "All projects", byHour: "All hours", byDay: "All days", byWeek: "All weeks"}
+var totals = map[string]string{"account": "All accounts", "model": "All models", "agent": "All agents", "project": "All projects", "session": "All sessions", byMinute: "All minutes", byHour: "All hours", byDay: "All days", byWeek: "All weeks"}
 
 const (
 	chartDays       = 30
+	minuteLayout    = "2006-01-02 15:04"
 	notRecorded     = "Not recorded"
 	noAccount       = "No account recorded"
 	removedAccounts = "Removed accounts"
 )
 
 // UsageTable is the Usage section of the Accounts tab and the dashboard: one row per
-// account, model, agent type, project or step of time of a period, at API
-// list prices. Rows run from the largest in the chosen units, or newest first
+// account, model, agent type, project, Claude Code session or step of time of
+// a period, at API list prices, for every project or for one. Rows run from the largest in the chosen units, or newest first
 // by time. Days is the last 30 days, oldest first, each split the same way,
 // or by account for a table by time.
 type UsageTable struct {
@@ -70,17 +73,19 @@ type UsageDay struct {
 }
 
 // Usage adds up the request log for one period, split by one breakdown, and
-// sorts it by "cost" or "tokens". Every account shows, with or without
-// requests.
-func (p *Plugin) Usage(period, by, units string) UsageTable {
+// sorts it by "cost" or "tokens". A project limits it to that project's
+// requests. Every account shows, with or without requests.
+func (p *Plugin) Usage(period, by, units, project string) UsageTable {
 	p.readRequestLog()
 	span, ok := periods[period]
 	if !ok {
 		span = periods["month"]
 	}
-	isTime := by == byTime
+	isTime := by == byTime || by == byMinute
 	chartBy := by
 	switch {
+	case by == byMinute && span.days == 1:
+		chartBy = "account"
 	case isTime:
 		by, chartBy = stepOf(span.days), "account"
 	case !slices.Contains(breakdowns, by):
@@ -112,7 +117,10 @@ func (p *Plugin) Usage(period, by, units string) UsageTable {
 			delete(p.history.days, key)
 			continue
 		}
-		if covered[key.day] {
+		if project != "" && key.project != project {
+			continue
+		}
+		if covered[key.day] && by != byMinute {
 			rowFor(rows, keyOf(key, by, names)).add(d)
 			table.Total.add(d)
 		}
@@ -122,6 +130,19 @@ func (p *Plugin) Usage(period, by, units string) UsageTable {
 			}
 			rowFor(chart[key.day], keyOf(key, chartBy, names)).add(d)
 		}
+	}
+	firstMinute := minutesFrom(today).Unix() / 60
+	for key, d := range p.history.minutes {
+		if key.minute < firstMinute {
+			delete(p.history.minutes, key)
+			continue
+		}
+		at := time.Unix(key.minute*60, 0).In(time.Local)
+		if by != byMinute || project != "" && key.project != project || !covered[at.Format(dayLayout)] {
+			continue
+		}
+		rowFor(rows, at.Format(minuteLayout)).add(d)
+		table.Total.add(d)
 	}
 	p.mu.Unlock()
 
@@ -197,6 +218,8 @@ func keyOf(key dayKey, by string, names map[string]string) string {
 		return key.agent
 	case "project":
 		return key.project
+	case "session":
+		return key.session
 	case byHour:
 		return fmt.Sprintf("%s %02d", key.day, key.hour)
 	case byWeek:
@@ -221,13 +244,15 @@ func labelled(rows map[string]*UsageRow, by string) []UsageRow {
 
 // labelOf names a row as the person reads it: Opus 5.5 for
 // claude-opus-5-5, Main sessions for the sessions they talk to, 17:00 for an
-// hour, Oct 18 for a day, and Week of Oct 13 for the week that starts then.
+// hour, 17:04 for a minute, Oct 18 for a day, and Week of Oct 13 for the week that starts then.
 func labelOf(key, by string) string {
 	switch {
 	case by == "model":
 		return model.Label(key)
 	case by == byHour && len(key) > len(dayLayout):
 		return key[len(dayLayout)+1:] + ":00"
+	case by == byMinute && len(key) > len(dayLayout):
+		return key[len(dayLayout)+1:]
 	case by == byDay || by == byWeek:
 		day, err := time.Parse(dayLayout, key)
 		if err != nil {

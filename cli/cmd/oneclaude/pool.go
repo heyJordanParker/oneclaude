@@ -376,8 +376,8 @@ func (w *watchedPool) act(ctx context.Context, name, action string) error {
 
 // usage is the plugin's Usage table for the query, or nil when the pool
 // sends none.
-func (w *watchedPool) usage(ctx context.Context, period, by, units string) json.RawMessage {
-	query := url.Values{"period": {period}, "by": {by}, "units": {units}}
+func (w *watchedPool) usage(ctx context.Context, period, by, units, project string) json.RawMessage {
+	query := url.Values{"period": {period}, "by": {by}, "units": {units}, "project": {project}}
 	asking, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(asking, http.MethodGet, w.address()+"/v0/resource/plugins/"+pluginID+"/usage.json?"+query.Encode(), nil)
@@ -452,7 +452,7 @@ type usageTable struct {
 func (w *watchedPool) optimizePrompt(ctx context.Context) (string, error) {
 	tables := map[string]usageTable{}
 	for _, by := range []string{"agent", "project", "model"} {
-		raw := w.usage(ctx, "month", by, "cost")
+		raw := w.usage(ctx, "month", by, "cost", "")
 		var table usageTable
 		if raw == nil || json.Unmarshal(raw, &table) != nil {
 			return "", errors.New("oneclaude could not read the usage")

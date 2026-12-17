@@ -660,7 +660,7 @@ func (p *Plugin) observe(rec UsageRecord) {
 		line.WeeklyAfter = &used
 	}
 	p.mu.Lock()
-	p.history.add(line, true)
+	p.history.add(line, true, true)
 	log := p.log
 	p.mu.Unlock()
 	if log != nil {

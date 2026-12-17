@@ -938,7 +938,12 @@ func claudeProjects(t *testing.T) string {
 
 func usageOf(t *testing.T, p *Plugin, period, by string) UsageTable {
 	t.Helper()
-	resp := call[ManagementResponse](t, p, MethodManagementHandle, ManagementRequest{Method: "GET", Path: "/v0/resource/plugins/oneclaude/usage.json", Query: url.Values{"period": {period}, "by": {by}, "units": {"cost"}}})
+	return usageIn(t, p, period, by, "")
+}
+
+func usageIn(t *testing.T, p *Plugin, period, by, project string) UsageTable {
+	t.Helper()
+	resp := call[ManagementResponse](t, p, MethodManagementHandle, ManagementRequest{Method: "GET", Path: "/v0/resource/plugins/oneclaude/usage.json", Query: url.Values{"period": {period}, "by": {by}, "units": {"cost"}, "project": {project}}})
 	var table UsageTable
 	if resp.StatusCode != 200 || json.Unmarshal(resp.Body, &table) != nil {
 		t.Fatalf("usage = %d %s", resp.StatusCode, resp.Body)
@@ -987,6 +992,40 @@ func TestUsageSplitsAPeriodByAccountModelAgentAndProjectAtListPrices(t *testing.
 	}
 	if last := accounts.Days[chartDays-1]; last.Day != agents.Today || len(last.Rows) != 1 || last.Rows[0].Label != "turing" {
 		t.Fatalf("today's chart day = %+v, by account", last)
+	}
+}
+
+func TestUsageSplitsADayBySessionAndStepsOneProjectByTheMinute(t *testing.T) {
+	now := testNow
+	p := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return now }})
+	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + t.TempDir())})
+	p.Call(MethodPluginRegister, cfg)
+	defer p.Shutdown()
+	sendRecord(t, p, sessionRecord{Session: "s1", Project: "/Users/turing/dotfiles"})
+	sendRecord(t, p, sessionRecord{Session: "s2", Project: "/Users/turing/cmod"})
+	account := "claude-turing@example.com.json"
+	spend(t, p, "r1", "s1", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 100})
+	spend(t, p, "r2", "s2", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 7})
+	now = now.Add(time.Minute)
+	spend(t, p, "r3", "s1", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 20})
+
+	sessions := usageOf(t, p, "today", "session")
+	if len(sessions.Rows) != 2 || sessions.Rows[0].Key != "s1" || sessions.Rows[0].Tokens.Output != 120 || sessions.Rows[1].Key != "s2" || sessions.Rows[1].Tokens.Output != 7 || sessions.Total.Label != "All sessions" {
+		t.Fatalf("by session = %+v, want s1 with 120 output tokens, then s2 with 7", sessions)
+	}
+	minutes := usageIn(t, p, "today", "minute", "dotfiles")
+	first, second := testNow.In(time.Local), now.In(time.Local)
+	if len(minutes.Rows) != 2 || minutes.Rows[0].Key != second.Format("2006-01-02 15:04") || minutes.Rows[0].Label != second.Format("15:04") || minutes.Rows[0].Tokens.Output != 20 || minutes.Rows[1].Label != first.Format("15:04") || minutes.Rows[1].Tokens.Output != 100 {
+		t.Fatalf("dotfiles by minute = %+v, want its two minutes newest first, without cmod's request", minutes.Rows)
+	}
+	if minutes.Total.Label != "All minutes" || minutes.Total.Tokens.Output != 120 {
+		t.Fatalf("dotfiles total = %+v, want 120 output tokens", minutes.Total)
+	}
+	if cmod := usageIn(t, p, "today", "session", "cmod"); len(cmod.Rows) != 1 || cmod.Rows[0].Key != "s2" || cmod.Total.Tokens.Output != 7 {
+		t.Fatalf("cmod by session = %+v, want s2 alone", cmod)
+	}
+	if week := usageIn(t, p, "week", "minute", "dotfiles"); len(week.Rows) != 1 || week.Rows[0].Key != first.Format("2006-01-02") || week.Total.Label != "All days" {
+		t.Fatalf("dotfiles' week by minute = %+v, want it by the day", week)
 	}
 }
 

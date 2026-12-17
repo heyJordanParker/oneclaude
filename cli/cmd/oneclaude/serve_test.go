@@ -169,10 +169,10 @@ func TestTheProgramReadsAnyUsageTableAndWordsTheOptimizePrompt(t *testing.T) {
 	pool := newFakePool(t)
 	home, data := pointedAt(t, pool.URL)
 	watched := newWatchedPool(data, home, "")
-	if table := watched.usage(context.Background(), "month", "account", "cost"); !strings.Contains(string(table), "Opus 5.5") {
+	if table := watched.usage(context.Background(), "month", "account", "cost", ""); !strings.Contains(string(table), "Opus 5.5") {
 		t.Fatalf("table %s", table)
 	}
-	if table := watched.usage(context.Background(), "today", "account", "cost"); table != nil {
+	if table := watched.usage(context.Background(), "today", "account", "cost", ""); table != nil {
 		t.Fatalf("today %s", table)
 	}
 	text, err := watched.optimizePrompt(context.Background())

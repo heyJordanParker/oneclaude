@@ -266,12 +266,26 @@ type History struct {
 }
 
 // dayKey is one hour's requests of a day for one account, by its hashed id,
-// model, agent type and project. account is empty for a request imported from
-// a transcript. agent is "main" for a main session and empty for a subagent
-// whose type Claude Code had not written down; project is empty likewise.
+// model, agent type, project and Claude Code session. account is empty for a
+// request imported from a transcript. agent is "main" for a main session and
+// empty for a subagent whose type Claude Code had not written down; project
+// is empty likewise, and session for a request logged before oneclaude 0.13.15.
 type dayKey struct {
-	day, account, model, agent, project string
-	hour                                int
+	day, account, model, agent, project, session string
+	hour                                         int
+}
+
+// minuteKey is one project's requests in one minute, counted from Unix time.
+type minuteKey struct {
+	minute  int64
+	project string
+}
+
+// minutesFrom is the first minute the Usage table steps by: the start of
+// yesterday.
+func minutesFrom(now time.Time) time.Time {
+	yesterday := now.In(time.Local).AddDate(0, 0, -1)
+	return time.Date(yesterday.Year(), yesterday.Month(), yesterday.Day(), 0, 0, 0, 0, time.Local)
 }
 
 type dayUsage struct {
@@ -293,16 +307,18 @@ type HourHistory struct {
 }
 
 // requestHistory holds the request log as History serves it: hours per
-// account, and days per account, model, agent type and project, and as pace
-// reads it: each account's spend by the minute.
+// account, and days per account, model, agent type, project and session, as
+// the Usage table reads it: days, and each project's minutes since the start
+// of yesterday, and as pace reads it: each account's spend by the minute.
 type requestHistory struct {
-	hours map[string]map[int64]*HourHistory
-	days  map[dayKey]*dayUsage
-	spend map[string]*spendRing
+	hours   map[string]map[int64]*HourHistory
+	days    map[dayKey]*dayUsage
+	minutes map[minuteKey]*dayUsage
+	spend   map[string]*spendRing
 }
 
 func newRequestHistory() requestHistory {
-	return requestHistory{hours: map[string]map[int64]*HourHistory{}, days: map[dayKey]*dayUsage{}, spend: map[string]*spendRing{}}
+	return requestHistory{hours: map[string]map[int64]*HourHistory{}, days: map[dayKey]*dayUsage{}, minutes: map[minuteKey]*dayUsage{}, spend: map[string]*spendRing{}}
 }
 
 // Pace weighs the quota the last paceNow of requests moves, from their list
@@ -629,6 +645,7 @@ func (p *Plugin) readRequestLog() {
 	spendFrom := loadedAt.Add(-paceLearns)
 	hoursFrom := loadedAt.Add(-historyWindow)
 	daysFrom := loadedAt.AddDate(0, 0, -daysKept)
+	minutesFrom := minutesFrom(loadedAt)
 	learned := false
 	learn := func() {
 		learned = true
@@ -657,7 +674,7 @@ func (p *Plugin) readRequestLog() {
 			learn()
 		}
 		if line.At.Before(loadedAt) {
-			earlier.add(line, !line.At.Before(hoursFrom))
+			earlier.add(line, !line.At.Before(hoursFrom), !line.At.Before(minutesFrom))
 		}
 		return current
 	})
@@ -677,12 +694,15 @@ func (p *Plugin) readRequestLog() {
 	for key, d := range earlier.days {
 		p.history.day(key).merge(d)
 	}
+	for key, d := range earlier.minutes {
+		p.history.minuteOf(key).merge(d)
+	}
 	p.historyRead = true
 }
 
-// add counts one request in its day, and in its account's hour when withHour
-// and it has an account.
-func (h requestHistory) add(line requestLine, withHour bool) {
+// add counts one request in its day, in its project's minute when withMinute,
+// and in its account's hour when withHour and it has an account.
+func (h requestHistory) add(line requestLine, withHour, withMinute bool) {
 	if withHour && line.Account != "" {
 		h.bucket(line.Account, line.At.Truncate(time.Hour).UTC()).merge(&HourHistory{Requests: 1, Outcomes: map[string]int{line.Outcome: 1}, Tokens: line.Tokens})
 	}
@@ -693,8 +713,11 @@ func (h requestHistory) add(line requestLine, withHour bool) {
 	modelID := model.ModelOf(line.Model, line.Family)
 	cost := model.CostOf(modelID, line.Tokens, cache)
 	at := line.At.In(time.Local)
-	h.day(dayKey{day: at.Format(dayLayout), hour: at.Hour(), account: line.Account, model: modelID, agent: agent, project: line.Project}).
-		merge(&dayUsage{tokens: line.Tokens, cost: cost})
+	spent := &dayUsage{tokens: line.Tokens, cost: cost}
+	h.day(dayKey{day: at.Format(dayLayout), hour: at.Hour(), account: line.Account, model: modelID, agent: agent, project: line.Project, session: line.Session}).merge(spent)
+	if withMinute {
+		h.minuteOf(minuteKey{minute: line.At.Unix() / 60, project: line.Project}).merge(spent)
+	}
 	if line.Account == "" {
 		return
 	}
@@ -719,6 +742,15 @@ func (h requestHistory) day(key dayKey) *dayUsage {
 	if d == nil {
 		d = &dayUsage{}
 		h.days[key] = d
+	}
+	return d
+}
+
+func (h requestHistory) minuteOf(key minuteKey) *dayUsage {
+	d := h.minutes[key]
+	if d == nil {
+		d = &dayUsage{}
+		h.minutes[key] = d
 	}
 	return d
 }
@@ -826,7 +858,7 @@ func (p *Plugin) managementHandle(payload []byte) ([]byte, error) {
 	case req.Path == resource+resourceHistoryPath:
 		return okEnvelope(jsonResponse(http.StatusOK, p.History()))
 	case req.Path == resource+resourceUsagePath:
-		return okEnvelope(jsonResponse(http.StatusOK, p.Usage(req.Query.Get("period"), req.Query.Get("by"), req.Query.Get("units"))))
+		return okEnvelope(jsonResponse(http.StatusOK, p.Usage(req.Query.Get("period"), req.Query.Get("by"), req.Query.Get("units"), req.Query.Get("project"))))
 	case req.Path == mgmt+"/plugins/"+p.opts.Name+routeRetry && req.Method == http.MethodPost:
 		return okEnvelope(p.retryRoute(req.Body))
 	case req.Path == mgmt+"/plugins/"+p.opts.Name+routeReset && req.Method == http.MethodPost:
