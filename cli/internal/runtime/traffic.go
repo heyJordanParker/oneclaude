@@ -659,8 +659,9 @@ func (p *Plugin) observe(rec UsageRecord) {
 		used := weekly.Used
 		line.WeeklyAfter = &used
 	}
+	folder := p.folderOf(line)
 	p.mu.Lock()
-	p.history.add(line, true, true)
+	p.history.add(line, folder, true, true)
 	log := p.log
 	p.mu.Unlock()
 	if log != nil {

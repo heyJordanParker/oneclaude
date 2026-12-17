@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.17]
+
+### Fixed
+- A project dashboard that names a checkout by its full path counts only that checkout's tokens, so a worktree that shares its folder name with another repository's no longer adds that repository's tokens.
+
 ## [0.13.16]
 
 ### Added

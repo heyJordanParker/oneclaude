@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/heyJordanParker/oneclaude/cli/internal/model"
@@ -73,8 +74,9 @@ type UsageDay struct {
 }
 
 // Usage adds up the request log for one period, split by one breakdown, and
-// sorts it by "cost" or "tokens". A project limits it to that project's
-// requests. Every account shows, with or without requests.
+// sorts it by "cost" or "tokens". A project limits it to the requests of the
+// folders with that name, or of the one folder at that full path. Every
+// account shows, with or without requests.
 func (p *Plugin) Usage(period, by, units, project string) UsageTable {
 	p.readRequestLog()
 	span, ok := periods[period]
@@ -117,7 +119,7 @@ func (p *Plugin) Usage(period, by, units, project string) UsageTable {
 			delete(p.history.days, key)
 			continue
 		}
-		if project != "" && key.project != project {
+		if !inProject(key.project, key.folder, project) {
 			continue
 		}
 		if covered[key.day] && by != byMinute {
@@ -138,7 +140,7 @@ func (p *Plugin) Usage(period, by, units, project string) UsageTable {
 			continue
 		}
 		at := time.Unix(key.minute*60, 0).In(time.Local)
-		if by != byMinute || project != "" && key.project != project || !covered[at.Format(dayLayout)] {
+		if by != byMinute || !inProject(key.project, key.folder, project) || !covered[at.Format(dayLayout)] {
 			continue
 		}
 		rowFor(rows, at.Format(minuteLayout)).add(d)
@@ -270,5 +272,18 @@ func labelOf(key, by string) string {
 		return notRecorded
 	default:
 		return key
+	}
+}
+
+// inProject is whether a request counted under a folder's name and full path
+// belongs to the project asked for: every project, a folder name, or a path.
+func inProject(name, folder, project string) bool {
+	switch {
+	case project == "":
+		return true
+	case strings.HasPrefix(project, "/"):
+		return folder == project
+	default:
+		return name == project
 	}
 }

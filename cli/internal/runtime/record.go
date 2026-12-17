@@ -131,3 +131,13 @@ func (p *Plugin) labelsOf(sessionID, agentID, agentType string) (string, string)
 	}
 	return agentType, filepath.Base(r.Project)
 }
+
+// folderOf is the full path of the folder a request's session runs in, while
+// its record keeps the folder the request was counted under.
+func (p *Plugin) folderOf(line requestLine) string {
+	folder := p.sessions.of(line.Session).Project
+	if line.Project == "" || filepath.Base(folder) != line.Project {
+		return ""
+	}
+	return folder
+}

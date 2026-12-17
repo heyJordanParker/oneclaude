@@ -1029,6 +1029,40 @@ func TestUsageSplitsADayBySessionAndStepsOneProjectByTheMinute(t *testing.T) {
 	}
 }
 
+func TestUsageCountsTwoCheckoutsWithOneNameApartByTheirPath(t *testing.T) {
+	now := testNow
+	dir := t.TempDir()
+	p := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return now }})
+	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + dir)})
+	p.Call(MethodPluginRegister, cfg)
+	sendRecord(t, p, sessionRecord{Session: "s1", Project: "/Users/turing/dent/worktrees/design"})
+	sendRecord(t, p, sessionRecord{Session: "s2", Project: "/Users/turing/blueprint/worktrees/design"})
+	account := "claude-turing@example.com.json"
+	spend(t, p, "r1", "s1", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 100})
+	spend(t, p, "r2", "s2", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 7})
+
+	check := func(p *Plugin, when string) {
+		t.Helper()
+		if both := usageIn(t, p, "today", "session", "design"); both.Total.Tokens.Output != 107 {
+			t.Fatalf("%s: design by name = %+v, want both checkouts' 107 output tokens", when, both.Total)
+		}
+		if dent := usageIn(t, p, "today", "session", "/Users/turing/dent/worktrees/design"); len(dent.Rows) != 1 || dent.Rows[0].Key != "s1" || dent.Total.Tokens.Output != 100 {
+			t.Fatalf("%s: dent's design by session = %+v, want s1 alone with 100", when, dent)
+		}
+		if minutes := usageIn(t, p, "today", "minute", "/Users/turing/blueprint/worktrees/design"); len(minutes.Rows) != 1 || minutes.Total.Tokens.Output != 7 {
+			t.Fatalf("%s: blueprint's design by minute = %+v, want one minute with 7", when, minutes)
+		}
+	}
+	check(p, "live")
+	p.Shutdown()
+
+	reloaded := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return now.Add(time.Minute) }})
+	reloaded.Call(MethodPluginRegister, cfg)
+	defer reloaded.Shutdown()
+	call[ManagementRegistrationResponse](t, reloaded, MethodManagementRegister, ManagementRegistrationRequest{BasePath: "/v0/management", ResourceBasePath: "/v0/resource/plugins/oneclaude"})
+	check(reloaded, "read back from the log")
+}
+
 func TestUsageKeepsNinetyDaysAndPricesALineWithoutItsModelAsItsFamilysNewest(t *testing.T) {
 	dir := t.TempDir()
 	var log bytes.Buffer
