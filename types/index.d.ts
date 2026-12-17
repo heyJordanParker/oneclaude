@@ -99,7 +99,7 @@ export type Problem = 'proxy-down' | 'plugin-off' | 'unreadable'
 export type Reading = { readonly status: Status; readonly blocks: Blocks }
 
 export type Period = 'quarter' | 'month' | 'week' | 'yesterday' | 'today'
-export type Breakdown = 'account' | 'model' | 'agent' | 'project' | 'time'
+export type Breakdown = 'account' | 'model' | 'agent' | 'project' | 'session' | 'time' | 'minute'
 export type Units = 'cost' | 'tokens'
 
 // Tokens and Cost are counted by kind. A cost is in dollars at API list
@@ -108,7 +108,8 @@ export type Tokens = { readonly input: number; readonly output: number; readonly
 export type Cost = Tokens
 
 // A UsageRow is one row of the Usage table as the plugin labels it. Its key
-// is '' for requests whose account, agent type or project was not recorded.
+// is '' for requests whose account, agent type, project or session was not
+// recorded.
 export type UsageRow = { readonly key: string; readonly label: string; readonly tokens: Tokens; readonly cost: Cost }
 
 // UsageTable is the plugin's Usage table for one period and breakdown, rows
@@ -134,7 +135,7 @@ declare module 'claude-code' {
     'oneclaude/Pool': {
       methods: {
         status(): PoolView
-        usage(query: { readonly period: Period; readonly by: Breakdown; readonly units: Units }): UsageTable | null
+        usage(query: { readonly period: Period; readonly by: Breakdown; readonly units: Units; readonly project?: string }): UsageTable | null
         retry(input: { readonly account: string }): void
         reset(input: { readonly account: string }): void
         openPanel(input: { readonly page: PanelPage }): void

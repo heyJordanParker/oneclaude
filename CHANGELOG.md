@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.16]
+
+### Added
+- Apps that read the pool's usage, such as a project dashboard, can count tokens and cost per Claude Code session, step today or yesterday by the minute, and limit any count to one project.
+
 ## [0.13.15]
 
 ### Added
