@@ -66,7 +66,7 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 	}
 
 	var body []byte
-	var group string
+	var group, cacheKey string
 	headers := http.Header{}
 	cleared := append(slices.Clone(bridgeHeaders), headerCacheKey)
 	if filters := p.sessions.of(id.Session).Filters; len(filters) > 0 {
@@ -80,7 +80,7 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 		}
 		headers, cleared = out.set, append(cleared, out.cleared...)
 		if out.cacheKey != "" {
-			group = "cache/" + out.cacheKey
+			cacheKey, group = out.cacheKey, "cache/"+out.cacheKey
 		}
 		p.expectResponse(req.RequestID, out.responses, c, now)
 	}
@@ -103,7 +103,7 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 
 	if rid := requestKey(req.TraceID, req.RequestID); rid != "" {
 		p.mu.Lock()
-		p.requests[rid] = request{id: id, key: key, family: family, at: now}
+		p.requests[rid] = request{id: id, key: key, cacheKey: cacheKey, family: family, at: now}
 		if len(p.requests) > 20000 {
 			for rid, r := range p.requests {
 				if now.Sub(r.at) > 30*time.Minute {
@@ -312,11 +312,14 @@ func contains(ids []string, id string) bool {
 	return false
 }
 
-// requestLine is one request in requests.jsonl. Agent is a subagent's type,
-// and Project the folder its session runs in; either is empty when Claude
-// Code had not written it down.
+// requestLine is one request in requests.jsonl. Session is the Claude Code
+// session that sent it, CacheKey the cache key a filter gave it, Agent a
+// subagent's type, and Project the folder its session runs in; each is empty
+// when nothing named it.
 type requestLine struct {
 	At             time.Time    `json:"at"`
+	Session        string       `json:"session,omitempty"`
+	CacheKey       string       `json:"cache_key,omitempty"`
 	Plan           string       `json:"plan"`
 	Model          string       `json:"model,omitempty"`
 	Family         model.Family `json:"family"`
@@ -630,6 +633,8 @@ func (p *Plugin) observe(rec UsageRecord) {
 	agentType, project := p.labelsOf(r.id.Session, r.id.Agent, r.id.Type)
 	line := requestLine{
 		At:             now,
+		Session:        r.id.Session,
+		CacheKey:       r.cacheKey,
 		Plan:           plan,
 		Model:          modelID,
 		Family:         family,

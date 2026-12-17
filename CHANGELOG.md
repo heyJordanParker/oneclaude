@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.15]
+
+### Added
+- Each request in the pool's request log names the Claude Code session that sent it, and the cache key a filter gave it, so the tokens of one session, or of a session and all its branches, add up for any day.
+
 ## [0.13.14]
 
 ### Fixed

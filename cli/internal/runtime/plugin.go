@@ -102,10 +102,11 @@ type codexAccount struct {
 // request is an intercepted request until its usage arrives. key is the
 // agent the pick placed it as: its session's, or its subagent's.
 type request struct {
-	id     session.Identity
-	key    string
-	family model.Family
-	at     time.Time
+	id       session.Identity
+	key      string
+	cacheKey string
+	family   model.Family
+	at       time.Time
 }
 
 // A LogEntry is one event that changed where requests go: when, WARN or

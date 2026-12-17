@@ -510,3 +510,20 @@ func TestRecordsSurviveAReloadAndThoseOfLongEndedSessionsGo(t *testing.T) {
 		t.Fatalf("a recent session's record after a reload = %+v", got)
 	}
 }
+
+func TestEachLoggedRequestNamesItsSessionAndTheCacheKeyItsFilterGave(t *testing.T) {
+	p := newTestPlugin(t, enabled)
+	cacheKeyFilter(t, p, "branch")
+	send(t, p, "r1", "plain", "", "claude-opus-5-5", []string{"roomy"}, weekly(0.1, 6*24*time.Hour), 200)
+	send(t, p, "r2", "branch", "", "claude-opus-5-5", []string{"roomy"}, weekly(0.1, 6*24*time.Hour), 200)
+	dir := p.loadedDir
+	p.Shutdown()
+
+	lines := linesIn(t, filepath.Join(dir, "requests.jsonl"))
+	if len(lines) != 2 {
+		t.Fatalf("logged %+v, want both requests", lines)
+	}
+	if lines[0].Session != "plain" || lines[0].CacheKey != "" || lines[1].Session != "branch" || lines[1].CacheKey != "memory-4f2a" {
+		t.Fatalf("logged %+v, want each request's session, and the cache key only on the one its filter keyed", lines)
+	}
+}

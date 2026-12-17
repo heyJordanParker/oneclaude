@@ -110,7 +110,7 @@ The plugin keeps its files in cmod's data folder for oneclaude, `~/.local/share/
 - `usage.json`: each account's last weekly usage reading, the log, and whether the request log holds the requests from before it;
 - `limits.json`: the limits it lowered, and the throttles behind them;
 - `agents.json`: each conversation's account;
-- `requests.jsonl`: one line per request, kept for 90 days, with its account, model, agent type, project, and tokens, which Usage and the dashboard's history add up;
+- `requests.jsonl`: one line per request, kept for 90 days, with its Claude Code session, the cache key a filter gave it, its account, model, agent type, project, and tokens, which Usage and the dashboard's history add up;
 - `install.key`: a random salt for the account ids it writes there;
 - `sessions/<session id>.json`: each session's record, kept 30 days after its last change.
 
