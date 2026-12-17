@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.13.14]
+
+### Fixed
+- Herdr, the browser, and cmod-claude-code read the pool that Claude Code's settings name, even when the session that started oneclaude's program sends its own requests elsewhere. Before, such a session made every app show the pool as unreachable until the program restarted.
+
 ## [0.13.13]
 
 ### Changed
