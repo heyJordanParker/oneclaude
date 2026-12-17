@@ -2,7 +2,7 @@
 
 oneclaude's program provides the interface `oneclaude/Pool` to every app on the computer, so a mod in Claude Code, Herdr, or the browser reads what the pool line and the Accounts view show, acts on an account, and hears each change. cmod-claude-code draws the pool line and the Accounts view from it.
 
-The program is `oneclaude serve`, which cmod runs as the mod's one copy on the computer while a Claude Code session runs oneclaude. It follows the pool Claude Code uses, as each session does.
+The program is `oneclaude serve`, which cmod runs as the mod's one copy on the computer while a Claude Code session runs oneclaude. It follows the pool that `ANTHROPIC_BASE_URL` names in Claude Code's user settings, as each session's pool line does, whichever session started it.
 
 Type the interface in your mod's `types/index.d.ts` with the shape oneclaude's [types/index.d.ts](../types/index.d.ts) gives it, then ask for the provider:
 

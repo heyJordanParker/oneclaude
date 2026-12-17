@@ -647,6 +647,11 @@ func baseURL(home string) string {
 	if base := os.Getenv("ANTHROPIC_BASE_URL"); base != "" {
 		return base
 	}
+	return settingsBaseURL(home)
+}
+
+// settingsBaseURL is the proxy Claude Code's user settings name, or "" for none.
+func settingsBaseURL(home string) string {
 	var settings struct {
 		Env map[string]string `json:"env"`
 	}

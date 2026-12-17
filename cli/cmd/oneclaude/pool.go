@@ -80,10 +80,11 @@ func newWatchedPool(data, home, device string) *watchedPool {
 	return &watchedPool{data: data, home: home, device: device, client: &http.Client{}, told: func(*int64) {}}
 }
 
-// address is the pool Claude Code uses, read at each ask, so a pool the
-// person points Claude Code at later is followed from its next ask.
+// address is the pool Claude Code's user settings name, read at each ask, so
+// a pool the person points Claude Code at later is followed from its next ask.
+// It skips the program's own environment, which is whichever session started it.
 func (w *watchedPool) address() string {
-	if base := strings.TrimRight(baseURL(w.home), "/"); base != "" {
+	if base := strings.TrimRight(settingsBaseURL(w.home), "/"); base != "" {
 		return base
 	}
 	return localPool

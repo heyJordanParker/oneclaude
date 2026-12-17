@@ -113,6 +113,20 @@ func TestTheProgramFollowsThePoolAndKeepsItsStatusWithTheProxysBlocks(t *testing
 	}
 }
 
+func TestTheProgramReadsThePoolClaudeCodesSettingsNameWhateverSessionStartedIt(t *testing.T) {
+	pool := newFakePool(t)
+	home, data := pointedAt(t, pool.URL)
+	t.Setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:1")
+	watched := newWatchedPool(data, home, "mac")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go watched.follow(ctx)
+	eventually(t, "the reading from the pool in Claude Code's settings", func() bool {
+		view := watched.snapshot()
+		return view.Reading != nil && view.Problem == nil
+	})
+}
+
 func TestTheProgramKeepsTheLastReadingAndNamesTheProblemWhileThePoolDoesNotAnswer(t *testing.T) {
 	pool := newFakePool(t)
 	home, data := pointedAt(t, pool.URL)
