@@ -6,6 +6,8 @@ oneclaude runs every Claude subscription account a person has as one pool: a CLI
 
 - The repository root is the cmod mod, with its `bun test` suite in `tests/`, and `cli/` is the Go plugin and the `oneclaude` program. `node_modules/@cmodjs/core/docs/` documents the installed cmod.
 - `cmod check .` runs every check on the mod and skips `.target/`, where every build output and the dev proxy live.
+- The development branch is `main`. A builder lands validated commits on it unsquashed, with no pull request: `git pull --rebase`, `git push origin HEAD:land/<thread id>`, and once that CI run passes, `git push origin land/<thread id>:main`.
+- The production branch is `release`, the mod `cmod install` downloads. Only `cmod publish` moves it, when it ships a version, and it also pushes the version's release commit and tag to `main`.
 - `cmd/oneclaude` embeds `cli/cmd/oneclaude/plugin.lib`, which git ignores and `make -C cli build` writes, so a bare `go test ./...` fails before a build.
 - The live proxy on port 8317 serves the Architect's running agents.
 - The proxy loads a new plugin file only on a config reload or a restart, and deletes older versions at startup. `oneclaude install` never replaces a library already in the plugin folder, so a fix goes live only under a new version in `cli/main.go` and `.claude-plugin/plugin.json`.
