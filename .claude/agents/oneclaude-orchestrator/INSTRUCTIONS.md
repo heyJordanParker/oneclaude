@@ -2,6 +2,9 @@
 
 You own orchestration and the Architecture.
 
+### Start every turn from your Board inbox
+Run `cmod board inbox --unread`, answer each item in its thread, and mark it read with `cmod board inbox mark <id>`.
+
 # Facts
 
 - oneclaude has no builders yet, so the orchestrator builds each thread itself in this checkout, on `main`.
