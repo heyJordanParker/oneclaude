@@ -9,7 +9,7 @@ oneclaude runs every Claude subscription account a person has as one pool: a CLI
 - The development branch is `main`. A builder lands validated commits on it unsquashed, with no pull request: `git pull --rebase`, `git push origin HEAD:land/<thread id>`, and once that CI run passes, `git push origin HEAD:main`.
 - The production branch is `release`, the mod `cmod install` downloads. Only `cmod publish` moves it, when it ships a version, and it also pushes the version's release commit and tag to `main`.
 - `cmd/oneclaude` embeds `cli/cmd/oneclaude/plugin.lib`, which git ignores and `make -C cli test` writes, so a bare `go test ./...` fails before a build.
-- The live proxy on port 8317 serves the Architect's running agents.
+- The live proxy on port 8317 serves the Architect's running agents, and the agent that restarts it. Claude Code resends a reply that a restart drops, so a restart costs each agent seconds. A proxy that fails to start stops every agent, so its undo is a command that runs without one.
 - The proxy loads a new plugin file only on a config reload or a restart, and deletes older versions at startup. `oneclaude install` never replaces a library already in the plugin folder, so a fix goes live only under a new version in `cli/main.go` and `.claude-plugin/plugin.json`.
 - `cliproxyapi` run without `-config dev/config.yaml`, even with `--version`, loads the live config and deletes the older plugin libraries in its plugin folder.
 - The proxy consults only one scheduler plugin, so Seat Pacer must be off for oneclaude to route.
@@ -41,6 +41,3 @@ oneclaude runs every Claude subscription account a person has as one pool: a CLI
 ### Run a plugin build on the dev proxy before the live one
 
 ### Change the page in `docs/` that describes a change in the same commit
-
-### Search for Jordan's own words before you obey a ban in his name, or pass it over
-A note, an earlier plan, or another agent can say that he forbids a step or has to approve it, and quote nothing he typed. Before you take or drop that step, search for what he typed about it with `cmod sessions search <the step> --every-project` and `cmod board read --text <the step>`, and read his messages around each hit. Obey what he typed. When he typed no such ban, do what he asked, with every step it needs, and name the claim and your search in the reply. Restarting your own session needs no yes from him. A step that can stop his other running agents, such as a restart of the live proxy, still waits for it.
