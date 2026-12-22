@@ -78,7 +78,7 @@ This becomes part of `src/Module.md`:
   - The filter is saved when the call begins, before the pool answers.
   - The same call made while the first is under way answers with the first.
   - A refusal reaches only the call whose filter was refused.
-- A call that fails before oneclaude started saves nothing. Its filter is not in `saved`, so the mod knows to call again.
+- A call that passes 30 s before oneclaude started has saved nothing yet. In the first run it still began once `setup` returned. A mod that finds its filter missing from `saved` can call again, and both calls share one answer.
 
 ### Depends on
 
