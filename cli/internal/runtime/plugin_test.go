@@ -1451,6 +1451,37 @@ func TestARequestThatChangesNothingTheStatusShowsCountsNoChange(t *testing.T) {
 	}
 }
 
+func TestTwoCodexAccountsOfOneNameCountNoChangeWhileNothingChanges(t *testing.T) {
+	host := func(method string, _ []byte) ([]byte, error) {
+		if method == MethodHostAuthList {
+			return okEnvelope(HostAuthListResponse{Files: []HostAuthFileEntry{
+				{ID: "codex-ada-plus.json", AuthIndex: "c1", Type: "codex", Email: "ada@example.com"},
+				{ID: "codex-ada-team.json", AuthIndex: "c2", Type: "codex", Email: "ada@example.com"},
+			}})
+		}
+		return okEnvelope(emptyResult)
+	}
+	p := New(Options{Name: "oneclaude", NoPoller: true, Host: host, Now: func() time.Time { return testNow }})
+	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + t.TempDir())})
+	p.Call(MethodPluginRegister, cfg)
+	defer p.Shutdown()
+	if err := p.list(); err != nil {
+		t.Fatal(err)
+	}
+	p.mu.Lock()
+	p.codex["codex-ada-team.json"].known = true
+	p.codex["codex-ada-team.json"].weekly = model.Weekly{Used: 0.23, ResetsAt: testNow.Add(50 * time.Hour), ObservedAt: testNow}
+	p.mu.Unlock()
+	p.changed(false)
+	before := p.Status().Change
+	for range 100 {
+		p.changed(false)
+	}
+	if got := p.Status().Change; got != before {
+		t.Fatalf("100 requests that changed nothing counted %d changes", got-before)
+	}
+}
+
 func TestOneAnswerPerMachineReadsEachBlocksChange(t *testing.T) {
 	p := newTestPlugin(t, enabled)
 	call[ManagementRegistrationResponse](t, p, MethodManagementRegister, ManagementRegistrationRequest{BasePath: "/v0/management", ResourceBasePath: "/v0/resource/plugins/oneclaude"})

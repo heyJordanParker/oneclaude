@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -493,7 +494,8 @@ func (p *Plugin) Status() Status {
 			spent[a.ID] = ring.at(now, w.ResetsAt, w.Used)
 		}
 	}
-	for _, c := range p.codex {
+	for _, id := range slices.Sorted(maps.Keys(p.codex)) {
+		c := p.codex[id]
 		row := CodexStatus{Name: c.Name, Known: c.known}
 		if c.known {
 			w, projected := c.weekly.Now(now)
@@ -513,7 +515,7 @@ func (p *Plugin) Status() Status {
 	st.Pool.LimitReached = now.Sub(p.refusedAt) < s.RetryAfter
 	p.mu.Unlock()
 	sort.Slice(accounts, func(i, j int) bool { return accounts[i].Name < accounts[j].Name })
-	sort.Slice(st.Codex, func(i, j int) bool { return st.Codex[i].Name < st.Codex[j].Name })
+	sort.SliceStable(st.Codex, func(i, j int) bool { return st.Codex[i].Name < st.Codex[j].Name })
 
 	var used, even float64
 	var shares []paceShare
