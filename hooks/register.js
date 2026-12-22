@@ -7762,6 +7762,7 @@ var clipboard = {
 var mods = {
   isLoaded: (name) => bound().mods.isLoaded(name)
 };
+var provide = (name, methods) => bound().provide(name, methods);
 function defineMod(definition) {
   if (definition.name.trim() === "")
     throw new Error("defineMod: the mod needs a name, such as the name in .claude-plugin/plugin.json.");
@@ -8125,7 +8126,7 @@ function oneLine(error) {
   return messageOf(error).replace(/\s*\n\s*/g, " ");
 }
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-oneclaude-90TkVf/release/src/status.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JmsFvT/release/src/status.ts
 var LOCAL_POOL = "http://127.0.0.1:8317";
 async function baseUrlOf() {
   const env = (await settings.user.read())["env"];
@@ -8402,7 +8403,7 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-oneclaude-90TkVf/release/src/components/pool-bar.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JmsFvT/release/src/components/pool-bar.tsx
 var STEPS = BAR_WIDTH * 8;
 var stepped = (share) => Math.round(share * STEPS) / STEPS;
 function steppedBar(shown) {
@@ -8428,7 +8429,7 @@ function drawCells(cells) {
   }, cell.text));
 }
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-oneclaude-90TkVf/release/src/components/pool-line.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JmsFvT/release/src/components/pool-line.tsx
 var PACE_COLORS = {
   on: undefined,
   under: "success",
@@ -8527,7 +8528,7 @@ function PoolLine({ line, isOpen, onToggle, onTrouble }) {
   }))));
 }
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-oneclaude-90TkVf/release/src/components/weekly-resets.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JmsFvT/release/src/components/weekly-resets.tsx
 var DAYS = 8;
 var HOUR_MS = 60 * 60 * 1000;
 var DAY_MS = 24 * HOUR_MS;
@@ -8615,7 +8616,7 @@ function WeeklyResets({ calendar, width }) {
   ]));
 }
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-oneclaude-90TkVf/release/src/usage.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JmsFvT/release/src/usage.ts
 var PERIODS = [["quarter", "90 days"], ["month", "30 days"], ["week", "7 days"], ["yesterday", "Yesterday"], ["today", "Today"]];
 var BREAKDOWNS = [["account", "Account"], ["model", "Model"], ["agent", "Agent"], ["project", "Project"], ["time", "Time"]];
 var UNITS = [["cost", "Cost"], ["tokens", "Tokens"]];
@@ -8730,7 +8731,7 @@ async function optimizePrompt(pool) {
 `);
 }
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-oneclaude-90TkVf/release/src/views/accounts.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JmsFvT/release/src/views/accounts.tsx
 var COMBINED = "Combined usage";
 var GAP2 = 2;
 var INSET = 3;
@@ -9229,7 +9230,7 @@ function LogSection({ log }) {
   ]);
 }
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-oneclaude-90TkVf/release/src/record.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JmsFvT/release/src/record.ts
 function checked(input) {
   const { name, url, interface: provided, metadata, responses, timeoutSeconds, failOpen, observabilityMode } = input;
   if (typeof name !== "string" || name === "")
@@ -9249,81 +9250,169 @@ function checked(input) {
     ...observabilityMode === true ? { observabilityMode } : {}
   };
 }
-function recordOf2(mod) {
-  let filters = mod.state.session.filters;
+function isSame(one, other) {
+  return JSON.stringify(one) === JSON.stringify(other);
+}
+function named(filters, name) {
+  return filters.find((filter) => filter.name === name);
+}
+function recordOf2(mod, changed) {
+  let saved = mod.state.session.filters;
   let agents = {};
-  let taken;
-  let line = { session: "", last: Promise.resolve(undefined) };
-  const post = async (session) => {
-    const key = await keyOf(mod);
-    if (key === undefined)
+  let confirmed;
+  let turn;
+  const refused = new Map;
+  const takenNow = () => {
+    const { taken } = mod.state.session;
+    return taken?.session === sessions.current.id ? taken.filters : [];
+  };
+  const state = () => ({ saved, taken: takenNow() });
+  let told = state();
+  const tell = () => {
+    const now = state();
+    if (isSame(now, told))
       return;
-    const running = await Promise.all(filters.map((filter) => mods.isLoaded(filter.name)));
-    const body = JSON.stringify({ session, project: sessions.current.project, agents, filters: filters.filter((_, at) => running[at]) });
-    const sent = `${mod.state.memory.pool} ${body}`;
-    if (sent === taken)
+    told = now;
+    changed();
+  };
+  const save = (next) => {
+    if (isSame(next, saved))
       return;
-    const response = await manage(mod, key, "/plugins/oneclaude/session", { method: "POST", body });
-    if (response === undefined || response.ok) {
-      if (response?.ok === true)
-        taken = sent;
+    saved = next;
+    mod.state.session.filters = next;
+    tell();
+  };
+  const take = (taken) => {
+    if (isSame(taken, mod.state.session.taken))
       return;
+    mod.state.session.taken = taken;
+    tell();
+  };
+  const refuse = (filter, before, reason) => {
+    refused.set(filter.name, { filter, reason });
+    if (!isSame(named(saved, filter.name), filter))
+      return;
+    save(saved.flatMap((each) => each.name !== filter.name ? [each] : before === undefined ? [] : [before]));
+  };
+  const post = async (session, wanted) => {
+    const pool = await poolOf();
+    if (sessions.current.id !== session)
+      return;
+    mod.state.memory.pool = pool;
+    if (mod.state.session.taken !== null && mod.state.session.taken.pool !== pool)
+      take(null);
+    const running = await Promise.all(wanted.map((filter) => mods.isLoaded(filter.name)));
+    const project = sessions.current.project;
+    const known = agents;
+    const bodyOf = (filters) => JSON.stringify({ session, project, agents: known, filters });
+    const tried = async (filters) => {
+      const body = bodyOf(filters);
+      if (`${pool} ${body}` === confirmed)
+        return "taken";
+      const key = await keyOf(mod);
+      if (key === undefined)
+        return;
+      const response = await manage(mod, key, "/plugins/oneclaude/session", { method: "POST", body });
+      if (response !== undefined && !response.ok)
+        mod.log(`the pool refused the record of session ${session} with ${response.status}: ${response.text}`);
+      if (response === undefined || sessions.current.id !== session)
+        return;
+      if (response.ok) {
+        confirmed = `${pool} ${body}`;
+        take({ pool, session, filters });
+        return "taken";
+      }
+      return response.status === 400 ? { refusal: reasonOf(response.text) } : undefined;
+    };
+    const all = wanted.filter((_, at) => running[at]);
+    const answer = await tried(all);
+    if (answer === undefined || answer === "taken")
+      return;
+    const took = takenNow();
+    const isAsTaken = (filter) => isSame(named(took, filter.name), filter);
+    const base = all.every(isAsTaken) ? [] : took;
+    const differing = all.filter((filter) => !isSame(named(base, filter.name), filter));
+    let forms = new Map(base.map((filter) => [filter.name, filter]));
+    for (const filter of differing) {
+      const trial = new Map(forms).set(filter.name, filter);
+      const filters = all.flatMap(({ name }) => trial.get(name) ?? []);
+      const answered = isSame(filters, all) ? answer : await tried(filters);
+      if (answered === undefined)
+        return;
+      if (answered === "taken")
+        forms = trial;
+      else
+        refuse(filter, named(base, filter.name), answered.refusal);
     }
-    mod.log(`the pool refused the record of session ${session} with ${response.status}: ${response.text}`);
-    return response.status === 400 ? JSON.parse(response.text).error ?? response.text : undefined;
+    await tried(all.flatMap(({ name }) => forms.get(name) ?? []));
+  };
+  const start = (session) => {
+    const current = { session, wanted: saved, ended: Promise.resolve() };
+    turn = current;
+    current.ended = post(session, saved).catch((error) => mod.log(`oneclaude could not post the record of session ${session}: ${String(error)}`)).finally(() => {
+      if (turn === current && current.next === undefined)
+        turn = undefined;
+    });
+    return current.ended;
   };
   const send = () => {
     const session = sessions.current.id;
-    if (line.session !== session)
-      line = { session, last: Promise.resolve(undefined) };
-    const current = line;
-    const start = () => {
-      current.next = undefined;
-      return post(session);
-    };
-    current.next ??= current.last.then(start, start);
-    current.last = current.next;
+    if (turn?.session !== session)
+      return start(session);
+    const current = turn;
+    current.next ??= current.ended.then(() => turn === current ? start(session) : undefined);
     return current.next;
   };
-  const change = async (next) => {
-    if (JSON.stringify(next) === JSON.stringify(filters))
-      return;
-    const before = filters;
-    filters = next;
-    const refusal = await send();
-    if (refusal !== undefined) {
-      filters = before;
-      throw new Error(refusal);
-    }
-    mod.state.session.filters = filters;
-  };
   return {
+    state,
+    begin: async () => {
+      if (!isSame(saved, mod.state.session.filters))
+        mod.state.session.filters = saved;
+      tell();
+      await send();
+    },
     addFilter: async (input) => {
       const filter = checked(input);
-      const at = filters.findIndex((saved) => saved.name === filter.name);
-      await change(at === -1 ? [...filters, filter] : filters.with(at, filter));
+      const { name } = filter;
+      refused.delete(name);
+      save(named(saved, name) === undefined ? [...saved, filter] : saved.map((each) => each.name === name ? filter : each));
+      const isUnderWay = turn?.session === sessions.current.id && isSame(named(turn.wanted, name), filter);
+      await (isUnderWay ? turn.ended : send());
+      const refusal = refused.get(name);
+      if (refusal !== undefined && isSame(refusal.filter, filter))
+        throw new Error(refusal.reason);
     },
-    removeFilter: async ({ name }) => change(filters.filter((saved) => saved.name !== name)),
+    removeFilter: async ({ name }) => {
+      if (named(saved, name) === undefined)
+        return;
+      save(saved.filter((filter) => filter.name !== name));
+      await send();
+    },
     addAgent: async (id, agentType) => {
       if (agents[id] === agentType)
         return;
       agents = { ...agents, [id]: agentType };
       await send();
     },
-    send: async () => {
-      await send();
-    }
+    send
   };
 }
+function reasonOf(text) {
+  try {
+    return JSON.parse(text).error ?? text;
+  } catch {
+    return text;
+  }
+}
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-oneclaude-90TkVf/release/src/state.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JmsFvT/release/src/state.ts
 var initialState = {
   memory: { pool: LOCAL_POOL, reading: null, problem: null, line: { kind: "waiting", problem: null }, isOpen: false, shown: {}, usage: { period: "month", by: "account", units: "cost" }, table: null, isConfirming: false, resetting: null, keyAnswer: null },
-  session: { filters: [] },
+  session: { filters: [], taken: null },
   global: { reading: null }
 };
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-oneclaude-90TkVf/release/src/mod.tsx
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JmsFvT/release/src/mod.tsx
 var RETRY_MS = [1000, 2000, 4000, 8000, 16000];
 async function checkKey(mod, key) {
   mod.state.memory.pool = await poolOf();
@@ -9361,11 +9450,8 @@ var oneclaude = defineMod({
   async setup(mod) {
     mod.state.memory.reading ??= mod.state.global.reading;
     mod.state.memory.line = lineOf(mod.state.memory.reading, null, undefined);
-    const isDrawnByCmodClaudeCode = await mods.isLoaded("cmod-claude-code").catch((error) => {
-      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claude-code runs: ${String(error)}`);
-      return false;
-    });
-    const view = isDrawnByCmodClaudeCode ? undefined : mod.views.add(accountsView);
+    const addView = () => mod.views.add(accountsView);
+    let view;
     mod.use(program({ command: ["oneclaude", "serve"], singleInstance: true }));
     let received = Date.now();
     const nowOf = (reading) => reading === null ? undefined : new Date(Date.parse(reading.status.now) + Date.now() - received).toISOString();
@@ -9422,7 +9508,8 @@ var oneclaude = defineMod({
       mod.state.memory.problem = problem;
       showLine();
     };
-    const record = recordOf2(mod);
+    const filters = provide("oneclaude/Filters", { state: () => record.state() });
+    const record = recordOf2(mod, () => filters.tell("Change", {}));
     let blocksShown;
     let blocksWanted = { change: undefined, isReader: false };
     let isReadingBlocks = false;
@@ -9502,6 +9589,7 @@ var oneclaude = defineMod({
         failures = 0;
         if (after !== undefined && status.change === after) {
           showProblem(null);
+          record.send();
           continue;
         }
         after = status.change;
@@ -9511,6 +9599,7 @@ var oneclaude = defineMod({
       }
     };
     const toggle = async () => {
+      const view = await drawing;
       if (view === undefined)
         return;
       if (!view.isOpen) {
@@ -9523,12 +9612,21 @@ var oneclaude = defineMod({
       if (mod.state.memory.isOpen !== view.isOpen)
         mod.state.memory.isOpen = view.isOpen;
     };
-    if (view !== undefined) {
-      const showTrouble = async (key) => {
-        if (!view.isOpen)
-          await toggle();
-        await view.scrollTo({ key }, { block: "start" });
-      };
+    const showTrouble = async (key) => {
+      const view = await drawing;
+      if (view === undefined)
+        return;
+      if (!view.isOpen)
+        await toggle();
+      await view.scrollTo({ key }, { block: "start" });
+    };
+    const drawing = mods.isLoaded("cmod-claude-code").catch((error) => {
+      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claude-code runs: ${String(error)}`);
+      return false;
+    }).then((isDrawnByCmodClaudeCode) => {
+      if (isDrawnByCmodClaudeCode)
+        return;
+      view = addView();
       mod.widgets.add({
         id: "pool",
         title: "Pool usage",
@@ -9540,7 +9638,8 @@ var oneclaude = defineMod({
           onTrouble: showTrouble
         })
       });
-    }
+      return view;
+    });
     mod.use(slashCommand({
       name: "accounts",
       description: "Show every Claude account: combined usage, pace, agents and the log",
@@ -9553,10 +9652,7 @@ var oneclaude = defineMod({
     const start = () => {
       mod.state.memory.reading ??= mod.state.global.reading;
       showLine();
-      poolOf().then((pool) => {
-        mod.state.memory.pool = pool;
-        return record.send();
-      });
+      record.begin();
     };
     sessions.current.onSessionStart({ source: /^(clear|resume|fork)$/ }, start);
     sessions.current.onCwdChange(() => void record.send());
@@ -9570,7 +9666,7 @@ var oneclaude = defineMod({
   }
 });
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-oneclaude-90TkVf/release/hooks/register.ts
+// ../../../../private/var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-JmsFvT/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, oneclaude, options);
 }

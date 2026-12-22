@@ -1,4 +1,4 @@
-import { BelowPrompt, Dashboard, defineMod, device, http, mods, sessions, settings, type Mod, type Step, type Timer } from '../node_modules/@cmodjs/core/mod.js'
+import { BelowPrompt, Dashboard, defineMod, device, http, mods, provide, sessions, settings, type Mod, type Step, type Timer } from '../node_modules/@cmodjs/core/mod.js'
 import { program } from '../node_modules/@cmodjs/core/jobs/program.js'
 import { slashCommand } from '../node_modules/@cmodjs/core/jobs/slash-command.js'
 import { Box, Input, Text } from '../node_modules/@cmodjs/core/ui/elements.js'
@@ -53,14 +53,8 @@ export const oneclaude = defineMod({
   async setup(mod) {
     mod.state.memory.reading ??= mod.state.global.reading
     mod.state.memory.line = lineOf(mod.state.memory.reading, null, undefined)
-    // While cmod-claude-code runs, it draws the pool line and the Accounts
-    // view from oneclaude/Pool, so the person swaps between the two by
-    // turning it on or off.
-    const isDrawnByCmodClaudeCode = await mods.isLoaded('cmod-claude-code').catch((error: unknown) => {
-      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claude-code runs: ${String(error)}`)
-      return false
-    })
-    const view = isDrawnByCmodClaudeCode ? undefined : mod.views.add(accountsView)
+    const addView = () => mod.views.add(accountsView)
+    let view: ReturnType<typeof addView> | undefined
     // oneclaude's program provides oneclaude/Pool to every app on the
     // computer: cmod-claude-code, Herdr and the browser.
     mod.use(program({ command: ['oneclaude', 'serve'], singleInstance: true }))
@@ -115,7 +109,8 @@ export const oneclaude = defineMod({
       mod.state.memory.problem = problem
       showLine()
     }
-    const record = recordOf(mod)
+    const filters = provide('oneclaude/Filters', { state: () => record.state() })
+    const record = recordOf(mod, () => filters.tell('Change', {}))
     // showBlocks draws the proxy's blocks as of the newest status's blocks
     // change, one reading at a time: the reading another session of this
     // machine took, or its own when the pool named this session the reader
@@ -205,6 +200,7 @@ export const oneclaude = defineMod({
         failures = 0
         if (after !== undefined && status.change === after) {
           showProblem(null)
+          void record.send()
           continue
         }
         after = status.change
@@ -212,9 +208,11 @@ export const oneclaude = defineMod({
         if (after === undefined) await pause(RETRY_MS[0]!)
       }
     }
-    // toggle opens or closes the view. The toggle line follows the view, and
-    // each status what the Sidebar shows, as after its ×.
+    // toggle opens or closes the view, once it is known who draws it. The
+    // toggle line follows the view, and each status what the Sidebar shows, as
+    // after its ×.
     const toggle = async (): Promise<void> => {
+      const view = await drawing
       if (view === undefined) return
       if (!view.isOpen) {
         mod.state.memory.isConfirming = false
@@ -225,18 +223,30 @@ export const oneclaude = defineMod({
       await view.toggle({ focus: true })
       if (mod.state.memory.isOpen !== view.isOpen) mod.state.memory.isOpen = view.isOpen
     }
-    if (view !== undefined) {
-      const showTrouble = async (key: string): Promise<void> => {
-        if (!view.isOpen) await toggle()
-        await view.scrollTo({ key }, { block: 'start' })
-      }
+    const showTrouble = async (key: string): Promise<void> => {
+      const view = await drawing
+      if (view === undefined) return
+      if (!view.isOpen) await toggle()
+      await view.scrollTo({ key }, { block: 'start' })
+    }
+    // While cmod-claude-code runs, it draws the pool line and the Accounts
+    // view from oneclaude/Pool, so the person swaps between the two by
+    // turning it on or off. setup never waits for that answer, because cmod
+    // runs no addFilter before setup returns.
+    const drawing = mods.isLoaded('cmod-claude-code').catch((error: unknown) => {
+      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claude-code runs: ${String(error)}`)
+      return false
+    }).then((isDrawnByCmodClaudeCode) => {
+      if (isDrawnByCmodClaudeCode) return undefined
+      view = addView()
       mod.widgets.add({
         id: 'pool',
         title: 'Pool usage',
         areas: [BelowPrompt, Dashboard],
         render: (current) => <PoolLine line={current.state.memory.line} isOpen={current.state.memory.isOpen} onToggle={toggle} onTrouble={showTrouble} />,
       })
-    }
+      return view
+    })
     mod.use(slashCommand({
       name: 'accounts',
       description: 'Show every Claude account: combined usage, pace, agents and the log',
@@ -250,10 +260,7 @@ export const oneclaude = defineMod({
     const start = (): void => {
       mod.state.memory.reading ??= mod.state.global.reading
       showLine()
-      void poolOf().then((pool) => {
-        mod.state.memory.pool = pool
-        return record.send()
-      })
+      void record.begin()
     }
     sessions.current.onSessionStart({ source: /^(clear|resume|fork)$/ }, start)
     sessions.current.onCwdChange(() => void record.send())

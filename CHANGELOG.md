@@ -2,6 +2,17 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.15.0]
+
+### Added
+- A mod can see which of a session's filters oneclaude saved and which the pool took, and hears each change, through the `oneclaude/Filters` interface.
+
+### Fixed
+- A mod's filter, such as the one that gives a session its recall, no longer waits for cmod-claude-code to start.
+- A filter added while the pool or the computer stalls is saved at once, and reaches the pool by itself, also after Claude Code quits.
+- A filter the pool refuses no longer removes or blocks another mod's filter.
+- The same filter added twice answers only once the pool answered the first.
+
 ## [0.14.1]
 
 ### Fixed
