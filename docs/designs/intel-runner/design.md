@@ -18,7 +18,7 @@ oneclaude's orchestrator puts a fix on `main` only after its CI run passes, and 
 
 The second run repeated the release build with empty caches on five Intel Macs, to find what stopped the first. A script on each Mac was to end a build after 8 minutes and print what every process did. On `publish-2` it printed nothing and the job did not end, so the Mac was gone and not only the build. The other four Macs finished all 27 builds, each in 200 to 385 seconds.
 
-The first run left the same trace, a job that outlived its work and no log. A run stopped by hand on a live Mac, [51129150825](https://github.com/heyJordanParker/oneclaude/actions/runs/51129150825), kept its log. GitHub's users report the same loss on `macos-26` Intel Macs, at random points of a build, in [runner-images issue 13882](https://github.com/actions/runner-images/issues/13882). Why GitHub's Mac dies is not known, and nothing in our build can prevent it. **So CI has to survive it.**
+The first run left the same trace, a job that outlived its work and no log. A run stopped by hand on a live Mac, [51129150825](https://github.com/heyJordanParker/oneclaude/actions/runs/51129150825), kept its log. GitHub's users report the same loss on `macos-26` Intel Macs, at random points of a build, in [runner-images issue 13882](https://github.com/actions/runner-images/issues/13882). Why GitHub's Mac dies is not known. Our build finished 27 times out of 28 beside it, so nothing points at the build. **So CI has to survive it.**
 
 ## .github/workflows
 
