@@ -60,7 +60,7 @@ This becomes part of `src/Module.md`:
 +}
 ```
 
-- `state()` answers the filters the pool has for this session now, each whole, in order. It is empty until the pool took this session's record.
+- `state()` answers the filters the pool has for this session now, each whole, in order. It is empty until the pool took this session's record, and while the pool does not answer.
 - `Change` comes each time that answer changes.
 - `addFilter` and `removeFilter` keep their shape. Three behaviors change:
   - The filter is saved at the call, before the pool answers. It reaches the pool when the stall ends, even after the caller's 30 s, a reload, or a quit.
@@ -86,17 +86,18 @@ none. `docs/filters.md` gets the interface and the three behaviors.
 | --- | --- | --- | --- | --- |
 | the wanted filters | `session.filters`, in the session's state | `change` in `src/record.ts` | stays | gone, and each mod adds its own again at setup |
 | the filters the pool has | the plugin's record, one file a session in its data folder | the plugin | stays | stays, on the pool's computer |
-| what the mod knows of them | `session.held`: pool, session id, filters | `post` in `src/record.ts`, on a 200 | stays, and the first post checks it | gone, and the first post fills it |
+| what the mod knows of them | `memory.held`: pool, session id, filters | `src/record.ts` | empty, and the first post's 200 fills it | empty, and the first post's 200 fills it |
 
 | Event | What `src/record.ts` does |
 | --- | --- |
 | `addFilter`, `removeFilter` | save the wanted filters, then post |
 | 200 | set `held`, and tell `Change` if it differs |
 | 400 | restore the wanted filters from before the call, and reject |
-| no answer, or another status | keep `held`, and post at the next status |
-| a status ask failed | forget that the pool took the record, so the next status posts it again |
+| no answer, or another status | empty `held`, tell `Change` if it differs, and post at the next status |
+| a status ask failed | empty `held`, tell `Change` if it differs, and forget that the pool took the record, so the next status posts it again |
 | `/clear`, `/resume`, a fork | `held` names another session, so `state()` is empty until the new record's 200 |
 
+- One rule covers `held`: it holds what the pool's last answer proved. When the pool stops answering, the mod cannot know, so it says nothing is held.
 - The last two rows cover a pool that comes back without its records. One that restarts keeps them, because the plugin loads its `sessions` folder at start.
 - No retry loop, timer, or deadline is added. The status the mod already follows drives each post.
 
@@ -106,7 +107,8 @@ none. `docs/filters.md` gets the interface and the three behaviors.
    - a held post: a second equal `addFilter` answers only after it ends, and a refusal reaches both calls
    - a held post: the filter is already in the session's state, and a restarted mod posts it
    - a silent pool: `state()` stays empty, then holds the filter after the next status, with one `Change`
-   - a pool that lost its records after a failed ask: the record goes again
+   - a pool that lost its records after a failed ask: `state()` empties with one `Change`, the record goes again, and its 200 fills `state()` with a second `Change`
+   - a restarted mod: `state()` is empty until its first post's 200
    - `/clear`: `state()` is empty until the new session's record is taken
 2. `cmod check .` passes.
 3. In a session from `bun dev/session.ts`, with the dev proxy stopped, a mod adds a filter. `state()` is empty. The proxy starts, `Change` comes, and the next request goes through the filter.
@@ -117,5 +119,5 @@ Undo: ship 0.14.1's `src` as 0.15.1. The plugin does not change.
 ## Done when
 
 - A filter added during a stall reaches the pool when the stall ends, with no second call. Check 1 and check 3 show it.
-- `state()` never lists a filter the pool did not take. Check 1 shows it.
+- `state()` never lists a filter after the pool stopped answering, or one it did not take. Check 1 shows it.
 - A mod hears each change of it. Check 1 and check 3 show it.
