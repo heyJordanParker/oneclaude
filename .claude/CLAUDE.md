@@ -4,7 +4,7 @@ oneclaude runs every Claude subscription account a person has as one pool: a CLI
 
 # Facts
 
-- The repository root is the cmod mod, with its `bun test` suite in `tests/`, and `cli/` is the Go plugin and the `oneclaude` program. `node_modules/@cmodjs/core/docs/` documents the installed cmod.
+- The repository root is the cmod mod, with its `bun test` suite in `tests/`, and `cli/` is the Go plugin and the `oneclaude` program. `node_modules/@cmodjs/core/docs/` documents the `@cmodjs/core` version `package.json` pins, which can be older than the cmod that runs.
 - `cmod check .` runs every check on the mod and skips `.target/`, which holds the built libraries, the release programs, and the dev proxy's state.
 - The development branch is `main`. A builder lands validated commits on it unsquashed, with no pull request: `git pull --rebase`, `git push origin HEAD:land/<thread id>`, and once that CI run passes, `git push origin land/<thread id>:main`.
 - The production branch is `release`, the mod `cmod install` downloads. Only `cmod publish` moves it, when it ships a version, and it also pushes the version's release commit and tag to `main`.
