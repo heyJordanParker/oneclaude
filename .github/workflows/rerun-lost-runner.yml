@@ -1,0 +1,49 @@
+name: Rerun lost runners
+
+# GitHub sometimes gives a CI job no Mac, or loses the Mac halfway. Neither says
+# anything about the commit, so this starts the job again, at most twice.
+# Copied from databricks/cli's rerun-lost-runner.yml.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write # start the job again
+      checks: read # read why it ended
+    steps:
+      - name: Start the job again if GitHub lost its runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          failed=$(gh api "$api/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --jq '.jobs[]
+            | select(.conclusion | IN("success", "skipped", "neutral") | not)
+            | "\(.id) \([.steps[]? | select(.conclusion == "failure")] | length)"')
+          [ -n "$failed" ] || { echo "No job failed."; exit 0; }
+          while read -r job failed_steps; do
+            [ "$failed_steps" = 0 ] || { echo "A step of job $job failed."; exit 0; }
+            why=$(gh api "$api/check-runs/$job/annotations" --jq '.[].message')
+            case $why in
+              *"lost communication with the server"* | *"not acquired by Runner"*) ;;
+              *"exceeded the maximum execution time"*)
+                # A lost Mac uploads no log. A test that hangs on a live one does.
+                if gh api "$api/actions/jobs/$job/logs" > /dev/null 2>&1; then
+                  echo "Job $job ran out of time on a live runner."; exit 0
+                fi ;;
+              *) echo "Job $job did not lose its runner."; exit 0 ;;
+            esac
+          done <<< "$failed"
+          gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"

@@ -12,8 +12,8 @@ concurrency:
 
 jobs:
   check:
-    runs-on: macos-latest
-    timeout-minutes: 30
+    runs-on: macos-26-intel
+    timeout-minutes: 20
     env:
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
       GH_TOKEN: ${{ github.token }}
@@ -31,9 +31,21 @@ jobs:
         with:
           bun-version: 1.2.21
 
-      - name: Install zig, which builds the routing plugin for Linux, and Claude Code and cmod, which check and publish the mod
+      # Homebrew has no built zig for an Intel Mac, and compiles LLVM for it instead.
+      - name: Install zig, which builds the routing plugin for Linux
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.16.0
+          use-cache: false
+
+      # The action keeps zig's cache in the checkout, where cmod refuses it as prebuilt binaries.
+      - name: Keep zig's cache out of the mod
         run: |
-          brew install zig
+          echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
+          echo "ZIG_LOCAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
+
+      - name: Install Claude Code and cmod, which check and publish the mod
+        run: |
           curl -fsSL https://claude.ai/install.sh | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           npm install -g @cmodjs/cli
@@ -55,7 +67,8 @@ jobs:
       - name: Release the version when it is new
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          tag="v${{ steps.version.outputs.version }}"
+          # cmod pushes this tag after the release has its files, so a release cut before it runs again.
+          tag="oneclaude--v${{ steps.version.outputs.version }}"
           if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
             echo "$tag is released already"
             exit 0
