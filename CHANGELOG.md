@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.14.0]
+
+### Added
+- A mod's filter can name the cmod interface its program provides, in place of an address. oneclaude calls that program on the pool's computer, or on another device cmod reaches, so the mod needs no port or address. Each response reaches such a filter once, after it ends. A filter with an address works as before.
+
 ## [0.13.17]
 
 ### Fixed

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/heyJordanParker/oneclaude/cli/internal/cmod"
 	"github.com/heyJordanParker/oneclaude/cli/internal/limits"
 	"github.com/heyJordanParker/oneclaude/cli/internal/model"
 	"github.com/heyJordanParker/oneclaude/cli/internal/session"
@@ -173,6 +174,7 @@ type Plugin struct {
 	responding     atomic.Int32
 	sessions       recordSet
 	changes        *changes
+	cmod           atomic.Pointer[cmod.Caller]
 
 	historyMu sync.Mutex
 
@@ -180,6 +182,7 @@ type Plugin struct {
 
 	lifeMu  sync.Mutex
 	stop    chan struct{}
+	cmodDir string
 	watcher *fsnotify.Watcher
 	watched string
 }
@@ -307,6 +310,7 @@ func (p *Plugin) configure(payload []byte) ([]byte, error) {
 		})
 	}
 	p.cfg.Store(&s)
+	p.connect(s.DataDir)
 	p.load(s.DataDir)
 	p.changed(false)
 	p.changes.start()
@@ -345,6 +349,24 @@ type savedUsage struct {
 type savedAccount struct {
 	model.Account
 	Weekly *model.Weekly `json:"weekly,omitempty"`
+}
+
+// connect keeps the caller of the interface filters on the cmod store that
+// holds the data folder dir, <store>/data/oneclaude.
+func (p *Plugin) connect(dir string) {
+	p.lifeMu.Lock()
+	defer p.lifeMu.Unlock()
+	if dir == p.cmodDir {
+		return
+	}
+	p.cmodDir = dir
+	var caller *cmod.Caller
+	if dir != "" {
+		caller = cmod.NewCaller(filepath.Dir(filepath.Dir(dir)), p.host.spawn)
+	}
+	if before := p.cmod.Swap(caller); before != nil {
+		before.Close()
+	}
 }
 
 func (p *Plugin) path(name string) string {
@@ -486,6 +508,7 @@ func familyName(f model.Family) string {
 func (p *Plugin) Shutdown() {
 	p.stopPoller()
 	p.changes.stop()
+	p.connect("")
 	p.save()
 	p.mu.Lock()
 	log := p.log

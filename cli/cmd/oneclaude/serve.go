@@ -8,6 +8,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+
+	"github.com/heyJordanParker/oneclaude/cli/internal/cmod"
 )
 
 // runServe provides oneclaude/Pool for every app on the computer until cmod
@@ -21,22 +23,11 @@ func runServe() error {
 	store := filepath.Dir(filepath.Dir(data))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	pool := newWatchedPool(data, home(), deviceOf(store))
-	provider := poolProvider(pool, filepath.Join(store, "serve.sock"), mod, program)
+	pool := newWatchedPool(data, home(), cmod.DeviceOf(store))
+	provider := poolProvider(pool, cmod.SocketOf(store), mod, program)
 	go pool.follow(ctx)
 	provider.serve(ctx)
 	return nil
-}
-
-// deviceOf is the cmod device id of this computer, which the pool uses to
-// name one reader of the blocks per computer.
-func deviceOf(store string) string {
-	var device struct {
-		ID string `json:"id"`
-	}
-	text, _ := os.ReadFile(filepath.Join(store, "device.json"))
-	_ = json.Unmarshal(text, &device)
-	return device.ID
 }
 
 // poolProvider answers oneclaude/Pool from the pool the program follows, and

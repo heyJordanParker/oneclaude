@@ -2,35 +2,52 @@
 
 Every Claude Code request from every session that uses the pool goes through oneclaude. A filter lets another mod rewrite, answer, or watch the requests of a session it chose, and their successful responses. It works the way Envoy's external processing filter does: oneclaude sends the filter each request, then each event of the response, and applies its answers.
 
-A filter is a program your mod runs, at an address on the machine the pool runs on. oneclaude runs nothing itself. A session on another machine that uses the pool, such as a Mac whose `ANTHROPIC_BASE_URL` is `http://homeserver:8317`, adds the address of its program on the pool's machine.
+A filter is a program your mod runs. oneclaude runs nothing itself, and reaches your program in one of two ways: as the program that provides a cmod interface, on any device cmod reaches, or at an address on the machine the pool runs on.
 
 ## Add a filter
 
 List oneclaude as a dependency in your mod's `.claude-plugin/plugin.json`:
 
 ```json
-"dependencies": [{ "name": "cmod", "version": ">=4.3.2" }, { "name": "oneclaude", "version": ">=0.9.0" }]
+"dependencies": [{ "name": "cmod", "version": ">=4.3.2" }, { "name": "oneclaude", "version": ">=0.14.0" }]
 ```
 
-Then add your program's address in the session it should filter:
+Provide an interface from your mod's program, with a `request` method, and a `response` method when it reads responses:
+
+```ts
+await connect()
+provide('memory/Filter', {
+  request: async ({ request }, metadata) => ({ body: rewritten(request.body, metadata) }),
+  response: async ({ response }, metadata) => remember(response.body, metadata),
+})
+```
+
+Then add that interface in the session it should filter:
 
 ```ts
 await mod.dependencies.oneclaude.addFilter({
   name: 'memory',
-  url: 'unix:/Users/you/.local/share/cmod/data/memory/memory.sock',
+  interface: 'memory/Filter',
+  metadata: { history: 'main' },
   responses: true,
   timeoutSeconds: 120,
 })
 ```
 
 - `name` is your mod's name, which oneclaude's log uses when the filter fails.
-- `url` is your program's address on the pool's machine: `http://127.0.0.1:<port>/…`, `http://localhost:<port>/…`, or `unix:<socket path>`. The pool refuses any other address, so no request leaves its machine for a filter, and `addFilter` rejects with the reason.
+- `interface` is the cmod interface your program provides. oneclaude calls the program that provides it on the pool's machine, and asks your other devices only when none there does. Exactly one program may provide it there, or on your other devices.
+- `metadata` is an object of your own that each call gets as its second argument, unchanged.
+- `url`, in place of `interface`, is your program's address on the pool's machine: `http://127.0.0.1:<port>/…`, `http://localhost:<port>/…`, or `unix:<socket path>`. The pool refuses any other address, so no request leaves its machine for a filter, and `addFilter` rejects with the reason.
 - `responses: true` also sends the filter each successful response. It is off by default.
 - `timeoutSeconds` is how long oneclaude waits for each answer: 2 by default, up to 120.
 - `failOpen: true` sends the traffic on unchanged when your program doesn't answer in time, can't be reached, or answers with an error or a redirect, and skips your program for the rest of that response. By default a failure answers Claude Code with a 503 error it retries, and ends a response in progress with an error event.
-- `observabilityMode: true` sends your program each request and response event in order, without waiting for it, and ignores its answers. When your program fails, oneclaude skips it for the rest of that response.
+- `observabilityMode: true`, for a filter with a `url`, sends your program each request and response event in order, without waiting for it, and ignores its answers. When your program fails, oneclaude skips it for the rest of that response.
 
 `removeFilter({ name })` takes the filter out of the session.
+
+### Run an interface filter on the pool's machine
+
+Claude Code waits for your program on every request. From a pool on a server, a 400 KB request took 8 ms at the median to a program on that server, and 268 ms to one on a Mac cmod reaches through anyhost.
 
 oneclaude sends the pool the session's filters with its management key ([Installation](installation.md#3-adding-oneclaude)). A filter added while the pool doesn't answer reaches it with the first status the pool answers again, and `addFilter` doesn't wait for that.
 
@@ -46,7 +63,7 @@ A filter sees only successful responses. An error from Anthropic reaches Claude 
 
 ## Answer a request
 
-oneclaude posts each request to your address as JSON, every endpoint Claude Code calls included:
+oneclaude calls your interface's `request` method with each request, or posts it to your address as JSON, every endpoint Claude Code calls included:
 
 ```json
 {
@@ -87,9 +104,19 @@ oneclaude keeps each session on one account while its prompt cache is warm, and 
 
 oneclaude starts each new session with the same value on the account that holds it, while that account has room for another agent, and otherwise on the account the shares pick, which then holds the value. Each session still counts as its own agent toward the account's limit and stays on its account. oneclaude removes the header before Anthropic sees it.
 
-## Answer a response
+## Read a response through an interface
 
-With `responses: true`, oneclaude posts each event of a streamed response before Claude Code reads it, and a response that wasn't streamed once, whole:
+With `responses: true`, oneclaude calls your interface's `response` method once, after a response ends:
+
+```json
+{ "response": { "id": "…", "body": [{ "type": "message_start" }, { "type": "message_stop" }], "endOfStream": true } }
+```
+
+`id` is the request's. `body` is the list of events Claude Code read, or the one JSON body of a response that wasn't streamed. oneclaude doesn't wait for the call and ignores its answer, so the next request can reach your program first. A response Claude Code cancels is never sent.
+
+## Answer a response at an address
+
+With `responses: true` and a `url`, oneclaude posts each event of a streamed response before Claude Code reads it, and a response that wasn't streamed once, whole:
 
 ```json
 { "response": { "id": "…", "body": { "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "Hi" } }, "endOfStream": false } }

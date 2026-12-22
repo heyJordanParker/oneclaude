@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 	"net/http"
 	"os"
@@ -96,21 +95,16 @@ func (s *recordSet) save(r sessionRecord) error {
 	return usage.WriteJSON(filepath.Join(dir, recordsFolder, r.Session+".json"), r)
 }
 
-// sessionRoute keeps the record a session's mod sends. A filter must be an
-// address on the pool's machine, so the route refuses any other, naming it.
-// The proxy HTML-escapes the strings of a plugin's answer, so the errors hold
-// no quote, ampersand or angle bracket.
+// sessionRoute keeps the record a session's mod sends, and refuses one with a
+// filter that can't run, naming what keeps it from running.
 func (p *Plugin) sessionRoute(body []byte) ManagementResponse {
 	var r sessionRecord
 	if json.Unmarshal(body, &r) != nil || !sessionName.MatchString(r.Session) {
 		return jsonResponse(http.StatusBadRequest, map[string]string{"error": "a session record needs its session id"})
 	}
 	for _, f := range r.Filters {
-		if f.Name == "" {
-			return jsonResponse(http.StatusBadRequest, map[string]string{"error": "a filter needs the name of its mod"})
-		}
-		if !f.isLocal() {
-			return jsonResponse(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("the url of the %s filter must be an address on the machine the pool runs on, as http://127.0.0.1:4100/ or unix:/path/to/socket", f.Name)})
+		if problem := f.problem(); problem != "" {
+			return jsonResponse(http.StatusBadRequest, map[string]string{"error": problem})
 		}
 	}
 	if err := p.sessions.save(r); err != nil {

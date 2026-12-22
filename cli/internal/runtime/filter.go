@@ -10,23 +10,52 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/heyJordanParker/oneclaude/cli/internal/cmod"
 )
 
-// A Filter is a program another mod runs on the pool's machine, which
-// oneclaude sends each request of the session that added it, and with
-// Responses each successful response, as Envoy's external processing filter
-// does. A session's record lists its filters in the order its mods added them.
+// A Filter is a program another mod runs, which oneclaude sends each request
+// of the session that added it, and with Responses each successful response,
+// as Envoy's external processing filter does. It is reached at URL, an address
+// on the pool's machine, or as the program that provides the cmod interface
+// Interface, which gets Metadata with each call and hears each response once,
+// after it ended. A session's record lists its filters in the order its mods
+// added them.
 type Filter struct {
-	Name              string `json:"name"`
-	URL               string `json:"url"`
-	Responses         bool   `json:"responses,omitempty"`
-	TimeoutSeconds    int    `json:"timeoutSeconds,omitempty"`
-	FailOpen          bool   `json:"failOpen,omitempty"`
-	ObservabilityMode bool   `json:"observabilityMode,omitempty"`
+	Name              string          `json:"name"`
+	URL               string          `json:"url,omitempty"`
+	Interface         string          `json:"interface,omitempty"`
+	Metadata          json.RawMessage `json:"metadata,omitempty"`
+	Responses         bool            `json:"responses,omitempty"`
+	TimeoutSeconds    int             `json:"timeoutSeconds,omitempty"`
+	FailOpen          bool            `json:"failOpen,omitempty"`
+	ObservabilityMode bool            `json:"observabilityMode,omitempty"`
+}
+
+var interfaceName = regexp.MustCompile(`^[^/\s]+/[^/\s]+$`)
+
+// problem is what keeps the filter from running, empty when nothing does. The
+// proxy HTML-escapes the strings of a plugin's answer, so it holds no quote,
+// ampersand or angle bracket.
+func (f Filter) problem() string {
+	switch {
+	case f.Name == "":
+		return "a filter needs the name of its mod"
+	case (f.URL == "") == (f.Interface == ""):
+		return fmt.Sprintf("the %s filter needs a url or an interface, and not both", f.Name)
+	case f.Interface != "" && !interfaceName.MatchString(f.Interface):
+		return fmt.Sprintf("the interface of the %s filter must be named as its mod and its name, as memory/Filter", f.Name)
+	case f.Interface != "" && f.ObservabilityMode:
+		return fmt.Sprintf("the %s filter has an interface, so it takes no observabilityMode", f.Name)
+	case f.URL != "" && !f.isLocal():
+		return fmt.Sprintf("the url of the %s filter must be an address on the machine the pool runs on, as http://127.0.0.1:4100/ or unix:/path/to/socket", f.Name)
+	}
+	return ""
 }
 
 // headerCacheKey keeps the requests a filter gives one value on one account,
@@ -124,8 +153,32 @@ func (f Filter) client() (*http.Client, string) {
 	return c.(*http.Client), "http://localhost/"
 }
 
-// post sends a message to the filter and reads its answer into out. An empty
-// answer leaves out as it was.
+// ask sends the message to the filter, at its url or its interface's method,
+// and reads its answer into out.
+func (p *Plugin) ask(f Filter, method string, message filterMessage, out any) error {
+	if f.Interface == "" {
+		payload, _ := json.Marshal(message)
+		return f.post(payload, out)
+	}
+	caller := p.cmod.Load()
+	if caller == nil {
+		return cmod.Problem("the plugin has no data folder in a cmod store")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), f.timeout())
+	defer cancel()
+	args := []any{message}
+	if isSet(f.Metadata) {
+		args = append(args, f.Metadata)
+	}
+	answer, err := caller.Call(ctx, f.Interface, method, args...)
+	if err != nil || out == nil || !isSet(answer) {
+		return err
+	}
+	return json.Unmarshal(answer, out)
+}
+
+// post sends a message to the filter's url and reads its answer into out. An
+// empty answer leaves out as it was.
 func (f Filter) post(payload []byte, out any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), f.timeout())
 	defer cancel()
@@ -242,8 +295,9 @@ func (p *Plugin) filterRequest(req RequestInterceptRequest, c chain) filtered {
 	headers := filterHeaders(req.Headers)
 	path, _ := req.Metadata["request_path"].(string)
 	for _, f := range c.filters {
-		payload, _ := json.Marshal(filterMessage{Request: &requestPhase{ID: req.RequestID, Path: path, Headers: headers, Body: out.body}})
+		message := filterMessage{Request: &requestPhase{ID: req.RequestID, Path: path, Headers: headers, Body: out.body}}
 		if w := c.watchers[f.Name]; w != nil {
+			payload, _ := json.Marshal(message)
 			w.send(payload)
 			if f.Responses {
 				out.responses = append([]Filter{f}, out.responses...)
@@ -251,7 +305,7 @@ func (p *Plugin) filterRequest(req RequestInterceptRequest, c chain) filtered {
 			continue
 		}
 		var answer requestAnswer
-		if err := f.post(payload, &answer); err != nil {
+		if err := p.ask(f, "request", message, &answer); err != nil {
 			if p.filterFailed(f, err, "the request") {
 				refusal := filterRefusal(f, err)
 				out.answer = &refusal
@@ -344,13 +398,18 @@ func (p *Plugin) answerItself(id string, answer immediateResponse, responses []F
 				var refused []byte
 				event, refused = p.filterResponse(id, event, i == len(events)-1, r, c)
 				if refused != nil {
+					p.keep(r, refused)
 					body = append(body, eventChunk(refused)...)
 					break
 				}
+				p.keep(r, event)
 			}
 			if event != nil {
 				body = append(body, eventChunk(event)...)
 			}
+		}
+		if isOK {
+			p.tellResponse(id, r, r.eventList())
 		}
 	} else {
 		if headers.Get("Content-Type") == "" {
@@ -358,12 +417,16 @@ func (p *Plugin) answerItself(id string, answer immediateResponse, responses []F
 		}
 		body = answer.Body
 		if isOK {
-			if out, refused := p.filterResponse(id, answer.Body, true, &response{filters: responses}, c); refused != nil {
+			r := &response{filters: responses}
+			if out, refused := p.filterResponse(id, answer.Body, true, r, c); refused != nil {
 				body, status = refused, http.StatusServiceUnavailable
 				headers.Set("Content-Type", "application/json")
 				headers.Set("X-Should-Retry", "true")
-			} else if out != nil {
-				body = out
+			} else {
+				if out != nil {
+					body = out
+				}
+				p.tellResponse(id, r, body)
 			}
 		}
 	}
@@ -373,6 +436,10 @@ func (p *Plugin) answerItself(id string, answer immediateResponse, responses []F
 func failureOf(f Filter, err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Sprintf("didn't answer in %d seconds", int(f.timeout().Seconds()))
+	}
+	var problem cmod.Problem
+	if errors.As(err, &problem) {
+		return "failed, as " + problem.Error()
 	}
 	return "failed"
 }
@@ -421,12 +488,51 @@ func filterRefusal(f Filter, err error) RequestInterceptResponse {
 // added first. A filter that fails on it with failOpen leaves it, so a hung
 // filter costs one wait per response, and refused is set once one refused, so
 // the rest of the stream drops. at is its last event, for a response Claude
-// Code cancelled.
+// Code cancelled. events are what Claude Code read of it so far, kept while an
+// interface filter hears it once it ends.
 type response struct {
 	filters []Filter
 	chain   chain
 	at      time.Time
 	refused bool
+	events  []json.RawMessage
+}
+
+func (r *response) isHeard() bool {
+	return slices.ContainsFunc(r.filters, func(f Filter) bool { return f.Interface != "" })
+}
+
+func (r *response) eventList() json.RawMessage {
+	list, _ := json.Marshal(append([]json.RawMessage{}, r.events...))
+	return list
+}
+
+// keep adds an event Claude Code read to a response an interface filter hears.
+func (p *Plugin) keep(r *response, event json.RawMessage) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if event != nil && r.isHeard() {
+		r.events = append(r.events, event)
+	}
+}
+
+// tellResponse tells each interface filter the whole response Claude Code
+// read, once, without making Claude Code wait.
+func (p *Plugin) tellResponse(id string, r *response, body json.RawMessage) {
+	p.mu.Lock()
+	filters := slices.Clone(r.filters)
+	p.mu.Unlock()
+	for _, f := range filters {
+		if f.Interface == "" {
+			continue
+		}
+		f.FailOpen = true
+		p.host.spawn(func() {
+			if err := p.ask(f, "response", filterMessage{Response: &responsePhase{ID: id, Body: body, EndOfStream: true}}, nil); err != nil {
+				p.filterFailed(f, err, "the response")
+			}
+		})
+	}
 }
 
 // expectResponse keeps the filters that rewrite the response to request id
@@ -479,6 +585,9 @@ func (p *Plugin) filterResponse(id string, body json.RawMessage, last bool, r *r
 	filters := slices.Clone(r.filters)
 	p.mu.Unlock()
 	for _, f := range filters {
+		if f.Interface != "" {
+			continue
+		}
 		payload, _ := json.Marshal(filterMessage{Response: &responsePhase{ID: id, Body: body, EndOfStream: last}})
 		if w := c.watchers[f.Name]; w != nil {
 			w.send(payload)
@@ -520,7 +629,8 @@ func (p *Plugin) interceptChunk(payload []byte) ([]byte, error) {
 	if !isEvent {
 		return okEnvelope(emptyResult)
 	}
-	r, ok := p.takeResponse(req.RequestID, isLast(event))
+	last := isLast(event)
+	r, ok := p.takeResponse(req.RequestID, last)
 	if !ok {
 		return okEnvelope(emptyResult)
 	}
@@ -530,7 +640,15 @@ func (p *Plugin) interceptChunk(payload []byte) ([]byte, error) {
 	if refused {
 		return okEnvelope(StreamChunkInterceptResponse{DropChunk: true})
 	}
-	out, refusal := p.filterResponse(req.RequestID, event, isLast(event), r, r.chain)
+	out, refusal := p.filterResponse(req.RequestID, event, last, r, r.chain)
+	if refusal != nil {
+		p.keep(r, refusal)
+	} else {
+		p.keep(r, out)
+	}
+	if last || refusal != nil {
+		p.tellResponse(req.RequestID, r, r.eventList())
+	}
 	switch {
 	case refusal != nil:
 		return okEnvelope(StreamChunkInterceptResponse{Body: eventChunk(refusal)})
@@ -557,6 +675,13 @@ func (p *Plugin) interceptResponse(payload []byte) ([]byte, error) {
 		return okEnvelope(emptyResult)
 	}
 	out, refusal := p.filterResponse(req.RequestID, req.Body, true, r, r.chain)
+	if refusal == nil {
+		read := out
+		if read == nil {
+			read = req.Body
+		}
+		p.tellResponse(req.RequestID, r, read)
+	}
 	switch {
 	case refusal != nil:
 		return okEnvelope(ResponseInterceptResponse{Body: refusal})

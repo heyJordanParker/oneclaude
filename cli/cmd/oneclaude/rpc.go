@@ -4,33 +4,30 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/heyJordanParker/oneclaude/cli/internal/cmod"
 )
 
 // A provided interface answers its methods for cmod serve and tells its
 // events to the listeners cmod serve sends it, as cmod's dependencies.md
-// describes the wire for a program with no connect(): JSON-RPC 2.0 over HTTP
-// on serve.sock in the cmod store.
+// describes the wire for a program with no connect().
 type provided struct {
 	name    string
 	mod     string
 	program string
 	methods map[string]func(ctx context.Context, params json.RawMessage) (any, error)
 
-	mu         sync.Mutex
-	connection string
-	listeners  map[string]listening
-	cursor     int
-	client     *http.Client
+	wire *cmod.Wire
+
+	mu        sync.Mutex
+	listeners map[string]listening
+	cursor    int
 }
 
 // listening is one listener cmod serve sent: the event it hears, and the
@@ -40,23 +37,10 @@ type listening struct {
 	matcher map[string]json.RawMessage
 }
 
-type rpcMessage struct {
-	ID     json.RawMessage `json:"id"`
-	Method string          `json:"method"`
-	Params json.RawMessage `json:"params"`
-}
-
-const (
-	rpcPath      = "http://localhost/rpc"
-	rpcRetry     = time.Second
-	rpcPollLimit = 30 * time.Second
-)
+const rpcRetry = time.Second
 
 func newProvided(socket, name, mod, program string) *provided {
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	}}
-	return &provided{name: name, mod: mod, program: program, methods: map[string]func(context.Context, json.RawMessage) (any, error){}, listeners: map[string]listening{}, client: &http.Client{Transport: transport, Timeout: rpcPollLimit}}
+	return &provided{name: name, mod: mod, program: program, methods: map[string]func(context.Context, json.RawMessage) (any, error){}, listeners: map[string]listening{}, wire: cmod.NewWire(socket)}
 }
 
 // serve keeps the interface provided while ctx runs, connecting again a
@@ -74,28 +58,20 @@ func (p *provided) serve(ctx context.Context) {
 }
 
 func (p *provided) connect(ctx context.Context) error {
-	var opened struct {
-		Connection string `json:"connection"`
+	if err := p.wire.Open(ctx); err != nil {
+		return err
 	}
-	if err := p.send(ctx, http.MethodPost, rpcPath+"/connect", nil, &opened); err != nil {
-		return fmt.Errorf("oneclaude could not connect to cmod serve: %w", err)
-	}
+	defer p.wire.Forget()
 	p.mu.Lock()
-	p.connection = opened.Connection
 	p.listeners = map[string]listening{}
 	p.mu.Unlock()
-	defer func() {
-		p.mu.Lock()
-		p.connection = ""
-		p.mu.Unlock()
-	}()
-	if err := p.post(ctx, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "$/provide", "params": map[string]string{"interface": p.name, "mod": p.mod, "program": p.program}}); err != nil {
+	if err := p.wire.Post(ctx, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "$/provide", "params": map[string]string{"interface": p.name, "mod": p.mod, "program": p.program}}); err != nil {
 		return err
 	}
 	for ctx.Err() == nil {
-		var messages []rpcMessage
-		if err := p.send(ctx, http.MethodGet, rpcPath+"/"+opened.Connection, nil, &messages); err != nil {
-			return fmt.Errorf("oneclaude lost its connection to cmod serve: %w", err)
+		messages, err := p.wire.Poll(ctx)
+		if err != nil {
+			return err
 		}
 		for _, message := range messages {
 			if message.Method != "" {
@@ -108,7 +84,7 @@ func (p *provided) connect(ctx context.Context) error {
 
 // answer runs one request or notification cmod serve sent, and answers a
 // request with its result or error.
-func (p *provided) answer(ctx context.Context, message rpcMessage) {
+func (p *provided) answer(ctx context.Context, message cmod.Message) {
 	result, err := p.run(ctx, message)
 	if len(message.ID) == 0 {
 		return
@@ -117,10 +93,10 @@ func (p *provided) answer(ctx context.Context, message rpcMessage) {
 	if err != nil {
 		reply = map[string]any{"jsonrpc": "2.0", "id": message.ID, "error": map[string]any{"code": -32000, "message": err.Error()}}
 	}
-	_ = p.post(ctx, reply)
+	_ = p.wire.Post(ctx, reply)
 }
 
-func (p *provided) run(ctx context.Context, message rpcMessage) (any, error) {
+func (p *provided) run(ctx context.Context, message cmod.Message) (any, error) {
 	switch message.Method {
 	case "$/listen":
 		var asked struct {
@@ -182,7 +158,7 @@ func (p *provided) tell(ctx context.Context, event string, payload map[string]an
 	}
 	p.mu.Unlock()
 	for _, id := range heard {
-		_ = p.post(ctx, map[string]any{"jsonrpc": "2.0", "method": "$/on", "params": map[string]any{"id": id, "payload": payload, "cursor": cursor}})
+		_ = p.wire.Post(ctx, map[string]any{"jsonrpc": "2.0", "method": "$/on", "params": map[string]any{"id": id, "payload": payload, "cursor": cursor}})
 	}
 }
 
@@ -193,45 +169,4 @@ func fitsMatcher(fields, matcher map[string]json.RawMessage) bool {
 		}
 	}
 	return true
-}
-
-func (p *provided) post(ctx context.Context, message any) error {
-	p.mu.Lock()
-	connection := p.connection
-	p.mu.Unlock()
-	if connection == "" {
-		return errors.New("oneclaude is not connected to cmod serve")
-	}
-	return p.send(ctx, http.MethodPost, rpcPath+"/"+connection, message, nil)
-}
-
-func (p *provided) send(ctx context.Context, method, url string, body, into any) error {
-	var reader io.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		reader = bytes.NewReader(encoded)
-	}
-	request, err := http.NewRequestWithContext(ctx, method, url, reader)
-	if err != nil {
-		return err
-	}
-	if body != nil {
-		request.Header.Set("Content-Type", "application/json")
-	}
-	response, err := p.client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	text, _ := io.ReadAll(response.Body)
-	if response.StatusCode >= 300 {
-		return fmt.Errorf("cmod serve answered %s %s with %d: %s", method, url, response.StatusCode, bytes.TrimSpace(text))
-	}
-	if into == nil || len(bytes.TrimSpace(text)) == 0 {
-		return nil
-	}
-	return json.Unmarshal(text, into)
 }

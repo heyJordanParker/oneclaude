@@ -1,11 +1,12 @@
 export type OneclaudeFilter = {
   name: string
-  url: string
   responses?: boolean
   timeoutSeconds?: number
   failOpen?: boolean
-  observabilityMode?: boolean
-}
+} & (
+  | { url: string; observabilityMode?: boolean; interface?: never; metadata?: never }
+  | { interface: string; metadata?: Readonly<Record<string, unknown>>; url?: never; observabilityMode?: never }
+)
 
 export type Oneclaude = {
   addFilter(input: OneclaudeFilter): Promise<void>

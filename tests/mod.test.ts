@@ -1073,6 +1073,18 @@ test('a mod adds its filter to this session, and adding it again replaces it in 
   expect(records.at(-1)?.record.filters).toEqual([{ name: 'inspect', url: 'unix:/tmp/inspect.sock', observabilityMode: true }])
 })
 
+test('a mod adds a filter by the cmod interface its program provides, with metadata for each call', async () => {
+  const { tested, records } = recording()
+  const filter = { name: 'memory', interface: 'memory/Filter', metadata: { history: 'h1' }, responses: true, timeoutSeconds: 120, failOpen: true }
+  expect(await addFilter(tested, filter)).toEqual({ value: undefined })
+  expect(records.at(-1)?.record.filters).toEqual([filter])
+  const refusal = { deny: expect.stringContaining('needs a url or an interface, and not both') }
+  expect(await addFilter(tested, { name: 'memory' })).toEqual(refusal)
+  expect(await addFilter(tested, { name: 'memory', url: 'http://127.0.0.1:4100/', interface: 'memory/Filter' })).toEqual(refusal)
+  expect(await addFilter(tested, { name: 'memory', interface: 'memory/Filter', metadata: ['h1'] })).toEqual({ deny: expect.stringContaining('metadata must be an object') })
+  expect(records.at(-1)?.record.filters).toEqual([filter])
+})
+
 test('the pool\'s refusal of a filter reaches the mod that added it, and the record keeps the filters before it', async () => {
   const refusal = { status: 400, ok: false, headers: {}, text: '{"error":"the url of the memory filter must be an address on the machine the pool runs on, as http://127.0.0.1:4100/ or unix:/path/to/socket"}' }
   const { tested, records } = recording((record) => (JSON.stringify(record.filters).includes('example.com') ? refusal : { status: 200, ok: true, headers: {}, text: '{}' }))
