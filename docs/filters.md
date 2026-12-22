@@ -61,7 +61,7 @@ filters.onChange(async () => draw(await filters.state()))
 - `taken` lists the filters in the last record of the session the pool took. It doesn't say that the pool answers now. A session that `/clear`, `/resume`, or a fork starts has none until the pool takes its own record.
 - `Change` comes each time either list changes.
 
-`oneclaude/Filters` needs oneclaude 0.15.0.
+`oneclaude/Filters` needs oneclaude 0.15.1.
 
 ### Run an interface filter on the pool's machine
 

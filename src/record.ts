@@ -70,7 +70,9 @@ export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): Session
     const { taken } = mod.state.session
     return taken?.session === sessions.current.id ? taken.filters : []
   }
-  const state = () => ({ saved, taken: takenNow() })
+  // state answers copies, because a value of mod.state is a proxy, and Claude
+  // Code fails to copy one to the mod that asked.
+  const state = () => JSON.parse(JSON.stringify({ saved, taken: takenNow() })) as ReturnType<SessionRecord['state']>
   let told = state()
   const tell = (): void => {
     const now = state()

@@ -1153,9 +1153,10 @@ async function heldPool(start: { readonly filters?: readonly object[]; readonly 
   await tested.settle()
   // providers() asks as the mod whose code ran last, and an earlier test's
   // timer can make that another test's mod. So the test calls this mod itself,
-  // as another mod's providers() does.
+  // as another mod's providers() does, and copies the answer as Claude Code
+  // does between two mods, which fails on a value of mod.state.
   const filters = {
-    state: async (): Promise<FiltersView> => ((await tested.fire('cmod.call', { to: 'oneclaude', caller: 'memory', method: 'cmod:provided', input: { interface: 'oneclaude/Filters', method: 'state', args: [] } } as never)) as { readonly value: FiltersView }).value,
+    state: async (): Promise<FiltersView> => structuredClone(((await tested.fire('cmod.call', { to: 'oneclaude', caller: 'memory', method: 'cmod:provided', input: { interface: 'oneclaude/Filters', method: 'state', args: [] } } as never)) as { readonly value: FiltersView }).value),
   }
   return { tested, pool, filters }
 }
