@@ -13,6 +13,11 @@ export type Oneclaude = {
   removeFilter(input: { name: string }): Promise<void>
 }
 
+// FiltersView is what became of a session's filters: saved are the ones
+// oneclaude keeps for the session and brings to the pool by itself, and taken
+// the ones in the last record of the session the pool answered with 200.
+export type FiltersView = { readonly saved: readonly OneclaudeFilter[]; readonly taken: readonly OneclaudeFilter[] }
+
 export type Family = 'opus' | 'sonnet' | 'haiku' | 'fable'
 
 export type Pool = {
@@ -143,6 +148,10 @@ declare module 'claude-code' {
         optimizePrompt(): { readonly text: string }
       }
       events: { Change: { readonly change?: number } }
+    }
+    'oneclaude/Filters': {
+      methods: { state(): FiltersView }
+      events: { Change: Record<string, never> }
     }
   }
 }

@@ -8,7 +8,7 @@ import { oneclaude, RETRY_MS } from '../src/mod.js'
 import { BAR_WIDTH, CAP_LEFT, CAP_RIGHT, clockOf, evenOf, glide, LOCAL_POOL, momentOf, paceState, troublesOf, until, type Shown } from '../src/status.js'
 import type { OneclaudeState } from '../src/state.js'
 import { dailyChart, GUTTER, money, tokenCount, usageLayout, type TableLine } from '../src/usage.js'
-import type { Blocks, Status, Tokens, UsageRow, UsageTable } from '../types/index.js'
+import type { Blocks, FiltersView, Status, Tokens, UsageRow, UsageTable } from '../types/index.js'
 
 const now = '2026-10-15T16:00:00Z'
 
@@ -1107,6 +1107,213 @@ test('a filter added while the pool is down reaches it once it answers', async (
   await timers.shift()?.()
   await tested.settle()
   expect(records.at(-1)?.record.filters).toEqual([{ name: 'memory', url: 'http://127.0.0.1:4100/' }])
+})
+
+const OK: HttpResponse = { status: 200, ok: true, headers: {}, text: '{"status":"ok"}' }
+const MEMORY = { name: 'memory', url: 'http://127.0.0.1:4100/' }
+const INSPECT = { name: 'inspect', url: 'unix:/tmp/inspect.sock' }
+const REFUSED = { name: 'inspect', url: 'https://example.com/' }
+
+// heldPool starts the mod against a pool that answers each session record
+// when the test says so, or at once by answer, and each status once a change
+// of it is asked for. It counts the Changes oneclaude/Filters told.
+async function heldPool(start: { readonly filters?: readonly object[]; readonly taken?: object; readonly loaded?: readonly string[] } = {}) {
+  const loaded = Object.fromEntries((start.loaded ?? ['memory', 'inspect']).map((name) => [name, {}]))
+  const tested = testOneclaude({ files: stored('oneclaude'), projectRoot: '/Users/turing/dotfiles', dependencies: loaded as never, state: { session: { filters: (start.filters ?? []) as never, taken: (start.taken ?? null) as never } } })
+  const pool = {
+    records: [] as SentRecord[],
+    answer: undefined as ((record: SentRecord) => HttpResponse | Error) | undefined,
+    held: [] as ((response: HttpResponse | Error) => void)[],
+    statuses: [] as ((response: HttpResponse | Error) => void)[],
+    changes: 0,
+  }
+  tested.fakes.clock.after = (ms, fn) => {
+    if (ms === REDRAW_GAP_MS || ms === 0) void Promise.resolve().then(fn)
+    return { cancel() {} }
+  }
+  const later = (waits: ((response: HttpResponse | Error) => void)[]) => new Promise<HttpResponse>((resolve, reject) => {
+    waits.push((response) => (response instanceof Error ? reject(response) : resolve(response)))
+  })
+  tested.fakes.http.fetch = async (url, init) => {
+    if (url.includes('/status.json')) return later(pool.statuses)
+    if (!url.endsWith('/oneclaude/session')) return { ...OK, text: '{"files":[]}' }
+    const record = JSON.parse(textOf(init?.body ?? '{}')) as SentRecord
+    pool.records.push(record)
+    if (pool.answer === undefined) return later(pool.held)
+    const response = pool.answer(record)
+    if (response instanceof Error) throw response
+    return response
+  }
+  const call = tested.fakes.cmod.call!
+  tested.fakes.cmod.call = async (asked) => {
+    if (asked.method === 'cmod:tellProvided' && (asked.input as { readonly interface: string }).interface === 'oneclaude/Filters') pool.changes += 1
+    return call(asked)
+  }
+  await tested.start()
+  await tested.settle()
+  // providers() asks as the mod whose code ran last, and an earlier test's
+  // timer can make that another test's mod. So the test calls this mod itself,
+  // as another mod's providers() does.
+  const filters = {
+    state: async (): Promise<FiltersView> => ((await tested.fire('cmod.call', { to: 'oneclaude', caller: 'memory', method: 'cmod:provided', input: { interface: 'oneclaude/Filters', method: 'state', args: [] } } as never)) as { readonly value: FiltersView }).value,
+  }
+  return { tested, pool, filters }
+}
+
+// comes waits until check passes, because a call can reach the mod after
+// settle ends, and fails as check does when it never passes.
+async function comes(check: () => unknown): Promise<void> {
+  for (let turn = 0; turn < 200; turn++) {
+    try {
+      await check()
+      return
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+  }
+  await check()
+}
+
+// answerOf notes when a call answered, so a test sees that it still waits.
+function answerOf(call: Promise<unknown>): { value: unknown } {
+  const answer = { value: 'waiting' as unknown }
+  void call.then((value) => {
+    answer.value = value
+  })
+  return answer
+}
+
+const refusing = (record: SentRecord): HttpResponse => (JSON.stringify(record.filters).includes('example.com') ? { status: 400, ok: false, headers: {}, text: '{"error":"the url of the inspect filter is refused"}' } : OK)
+
+test('a filter reaches the pool while cmod never says whether cmod-claude-code runs', async () => {
+  const { tested, records } = recording()
+  const call = tested.fakes.cmod.call!
+  tested.fakes.cmod.call = async (asked) => ((asked.input as { readonly name?: string } | undefined)?.name === 'cmod-claude-code' ? new Promise<never>(() => {}) : call(asked))
+  expect(await addFilter(tested, MEMORY)).toEqual({ value: undefined })
+  expect(records.at(-1)?.record.filters).toEqual([MEMORY])
+})
+
+test('a filter is saved before the pool answers and taken once it does, and the same call made meanwhile answers with the first', async () => {
+  const { tested, pool, filters } = await heldPool()
+  pool.held.shift()!(OK)
+  await tested.settle()
+  const first = answerOf(addFilter(tested, MEMORY))
+  await comes(() => expect(pool.held).toHaveLength(1))
+  expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [] })
+  expect(tested.state.session.filters).toEqual([MEMORY])
+  const second = answerOf(addFilter(tested, MEMORY))
+  await tested.settle()
+  expect([first.value, second.value]).toEqual(['waiting', 'waiting'])
+  pool.held.shift()!(OK)
+  await comes(() => expect([first.value, second.value]).not.toContain('waiting'))
+  expect([first.value, second.value]).toEqual([{ value: undefined }, { value: undefined }])
+  expect(pool.records.map((record) => record.filters)).toEqual([[], [MEMORY]])
+  expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [MEMORY] })
+  await comes(() => expect(pool.changes).toBe(2))
+})
+
+test('a filter saved when Claude Code quit reaches the pool as the session starts again', async () => {
+  const { pool } = await heldPool({ filters: [MEMORY] })
+  expect(pool.records.map((record) => record.filters)).toEqual([[MEMORY]])
+})
+
+test('of two filters added during one post, the pool\'s refusal of one rejects only its call, and the other stays', async () => {
+  const { tested, pool, filters } = await heldPool()
+  const good = answerOf(addFilter(tested, MEMORY))
+  const bad = answerOf(addFilter(tested, REFUSED))
+  await comes(async () => expect((await filters.state()).saved).toEqual([MEMORY, REFUSED]))
+  pool.answer = refusing
+  pool.held.shift()!(OK)
+  await comes(() => expect([good.value, bad.value]).not.toContain('waiting'))
+  expect(good.value).toEqual({ value: undefined })
+  expect(bad.value).toEqual({ deny: expect.stringContaining('the url of the inspect filter is refused') })
+  expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [MEMORY] })
+  expect(pool.records.at(-1)?.filters).toEqual([MEMORY])
+})
+
+test('a refused change of a filter puts back the form the pool took', async () => {
+  const { tested, pool, filters } = await heldPool()
+  pool.answer = refusing
+  pool.held.shift()!(OK)
+  await addFilter(tested, INSPECT)
+  expect(await addFilter(tested, REFUSED)).toEqual({ deny: expect.stringContaining('is refused') })
+  expect(await filters.state()).toEqual({ saved: [INSPECT], taken: [INSPECT] })
+})
+
+test('a refused filter saved before a restart leaves, and blocks none of the others', async () => {
+  const { tested, pool, filters } = await heldPool({ filters: [REFUSED, MEMORY] })
+  pool.answer = refusing
+  pool.held.shift()!(refusing(pool.records[0]!))
+  await comes(async () => expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [MEMORY] }))
+  expect(pool.records.at(-1)?.filters).toEqual([MEMORY])
+})
+
+test('a filter removed while its post is on its way is gone from the pool\'s last record', async () => {
+  const { tested, pool, filters } = await heldPool()
+  pool.held.shift()!(OK)
+  await tested.settle()
+  const added = answerOf(addFilter(tested, MEMORY))
+  await comes(() => expect(pool.held).toHaveLength(1))
+  const removed = answerOf(tested.fire('cmod.call', { to: 'oneclaude', method: 'removeFilter', input: { name: 'memory' } }))
+  await comes(async () => expect((await filters.state()).saved).toEqual([]))
+  pool.answer = () => OK
+  pool.held.shift()!(OK)
+  await comes(() => expect([added.value, removed.value]).not.toContain('waiting'))
+  expect([added.value, removed.value]).toEqual([{ value: undefined }, { value: undefined }])
+  expect(pool.records.at(-1)?.filters).toEqual([])
+  expect(await filters.state()).toEqual({ saved: [], taken: [] })
+})
+
+test('a failed status ask leaves what is saved and taken as it was', async () => {
+  const { tested, pool, filters } = await heldPool()
+  pool.answer = () => OK
+  pool.held.shift()!(OK)
+  await addFilter(tested, MEMORY)
+  await tested.settle()
+  const heard = pool.changes
+  pool.statuses.shift()!(new Error('connection refused'))
+  await tested.settle()
+  expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [MEMORY] })
+  expect(pool.changes).toBe(heard)
+})
+
+test('a record the pool never answered goes again at a status that repeats the last change', async () => {
+  const { tested, pool, filters } = await heldPool()
+  const answer = { ...OK, text: JSON.stringify({ ...status, change: 1 }) }
+  pool.answer = () => OK
+  pool.held.shift()!(OK)
+  pool.statuses.shift()!(answer)
+  await tested.settle()
+  pool.answer = () => new Error('aborted: no complete answer within 30000ms')
+  expect(await addFilter(tested, MEMORY)).toEqual({ value: undefined })
+  expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [] })
+  pool.answer = () => OK
+  pool.statuses.shift()!(answer)
+  await comes(async () => expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [MEMORY] }))
+})
+
+test('a restarted session knows what the pool took before it answers, and a fork knows nothing until its own record is taken', async () => {
+  const { tested, pool, filters } = await heldPool({ filters: [MEMORY], taken: { pool: LOCAL_POOL, session: 'test-session', filters: [MEMORY] } })
+  expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [MEMORY] })
+  await tested.startSession({ source: 'fork', id: 'forked-session' })
+  await tested.settle()
+  expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [] })
+  await comes(() => expect(pool.changes).toBe(1))
+  await comes(() => expect(pool.held).toHaveLength(2))
+  pool.held.at(-1)!(OK)
+  await comes(async () => expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [MEMORY] }))
+  expect(tested.state.session.filters).toEqual([MEMORY])
+})
+
+test('a filter added before /clear is saved with the new session', async () => {
+  const { tested, pool } = await heldPool()
+  pool.answer = () => OK
+  pool.held.shift()!(OK)
+  await addFilter(tested, MEMORY)
+  await tested.startSession({ source: 'clear', id: 'cleared-session' })
+  await tested.settle()
+  expect(tested.state.session.filters).toEqual([MEMORY])
+  expect(tested.state.session.taken?.session).toBe('cleared-session')
 })
 
 test('each subagent the session starts reaches the pool with its type, so Usage names custom agents', async () => {

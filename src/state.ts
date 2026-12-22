@@ -14,6 +14,9 @@ export type UsageView = { readonly period: Period; readonly by: Breakdown; reado
 // asks the person to confirm sending the optimize prompt to their session,
 // and resetting the name of the account whose reset it asks them to confirm.
 // keyAnswer is what the pool said of the management key the person entered.
+// filters are the ones this session's mods added, and taken the ones in the
+// last record the pool answered with 200, with the pool and the session of
+// that record.
 export type OneclaudeState = {
   memory: {
     pool: string
@@ -28,12 +31,15 @@ export type OneclaudeState = {
     resetting: string | null
     keyAnswer: 'saved' | 'wrong' | 'unanswered' | null
   }
-  session: { filters: readonly OneclaudeFilter[] }
+  session: {
+    filters: readonly OneclaudeFilter[]
+    taken: { readonly pool: string; readonly session: string; readonly filters: readonly OneclaudeFilter[] } | null
+  }
   global: { reading: Reading | null }
 }
 
 export const initialState: OneclaudeState = {
   memory: { pool: LOCAL_POOL, reading: null, problem: null, line: { kind: 'waiting', problem: null }, isOpen: false, shown: {}, usage: { period: 'month', by: 'account', units: 'cost' }, table: null, isConfirming: false, resetting: null, keyAnswer: null },
-  session: { filters: [] },
+  session: { filters: [], taken: null },
   global: { reading: null },
 }

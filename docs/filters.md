@@ -45,11 +45,29 @@ await mod.dependencies.oneclaude.addFilter({
 
 `removeFilter({ name })` takes the filter out of the session.
 
+oneclaude saves the filter with the session as the call begins, and brings it to the pool by itself from then on, also after Claude Code quits or oneclaude restarts. When the pool refuses the filter, `addFilter` rejects with the reason, the filter goes back to the form the pool last took or leaves the session, and every other mod's filter stays. The same call made while the first is on its way answers with the first.
+
+## See which filters the pool has
+
+`addFilter` also answers when the pool gave no answer, and a call can pass cmod's 30 seconds while a session starts. `oneclaude/Filters` tells the two apart, in the session it is asked in:
+
+```ts
+const [filters] = await providers('oneclaude/Filters')
+const { saved, taken } = await filters.state()
+filters.onChange(async () => draw(await filters.state()))
+```
+
+- `saved` lists the filters oneclaude keeps for the session and brings to the pool. When yours is missing after a failed `addFilter`, call it again.
+- `taken` lists the filters in the last record of the session the pool took. It doesn't say that the pool answers now. A session that `/clear`, `/resume`, or a fork starts has none until the pool takes its own record.
+- `Change` comes each time either list changes.
+
+`oneclaude/Filters` needs oneclaude 0.15.0.
+
 ### Run an interface filter on the pool's machine
 
 Claude Code waits for your program on every request. From a pool on a server, a 400 KB request took 8 ms at the median to a program on that server, and 268 ms to one on a Mac cmod reaches through anyhost.
 
-oneclaude sends the pool the session's filters with its management key ([Installation](installation.md#3-adding-oneclaude)). A filter added while the pool doesn't answer reaches it with the first status the pool answers again, and `addFilter` doesn't wait for that.
+oneclaude sends the pool the session's filters with its management key ([Installation](installation.md#3-adding-oneclaude)). A filter added while the pool doesn't answer reaches it with the next status the pool answers, and `addFilter` doesn't wait for that.
 
 ## Which traffic a filter sees
 

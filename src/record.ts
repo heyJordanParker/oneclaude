@@ -1,7 +1,7 @@
 import { mods, sessions, type Mod } from '../node_modules/@cmodjs/core/mod.js'
 import type { OneclaudeFilter } from '../types/index.js'
 import type { OneclaudeState } from './state.js'
-import { keyOf, manage } from './status.js'
+import { keyOf, manage, poolOf } from './status.js'
 
 // A SessionRecord is what this session tells the pool about itself, from
 // whichever machine it runs on: the folder it runs in, the type of each
@@ -9,6 +9,8 @@ import { keyOf, manage } from './status.js'
 // Code's requests name the session and the agent, but not the folder, nor a
 // custom agent's type.
 export type SessionRecord = {
+  state(): { readonly saved: readonly OneclaudeFilter[]; readonly taken: readonly OneclaudeFilter[] }
+  begin(): Promise<void>
   addFilter(input: OneclaudeFilter): Promise<void>
   removeFilter(input: { name: string }): Promise<void>
   addAgent(id: string, agentType: string): Promise<void>
@@ -31,80 +33,179 @@ function checked(input: OneclaudeFilter): OneclaudeFilter {
   } as OneclaudeFilter
 }
 
-// A Line is one session's posts: the one under way, and the next, which
-// every send made meanwhile shares and which posts the record as it is when
-// it starts.
-type Line = { readonly session: string; last: Promise<string | undefined>; next?: Promise<string | undefined> }
+// A Turn is one session's post under way: the filters it brings to the pool,
+// and when it ends. next is the turn after it, which every send made meanwhile
+// shares and which posts the record as it is when it starts.
+type Turn = { readonly session: string; readonly wanted: readonly OneclaudeFilter[]; ended: Promise<void>; next?: Promise<void> }
 
-// recordOf keeps the session's filters in its session state, so they outlast
-// a restart of oneclaude, and posts only the filters whose mod still runs, so
-// a mod that is gone leaves no filter behind. Each
-// send posts the whole record as it is, so the pool keeps the newest, one
-// post at a time per session, and a new session's record never waits on an
-// older session's post. It posts nothing when the pool already took that
-// record. A record the pool did not take goes at the next send, which each
-// status the pool answers makes. The plugin keeps the agents of the records
-// before, and a refusal is logged.
-export function recordOf(mod: Mod<OneclaudeState>): SessionRecord {
-  let filters = mod.state.session.filters
+function isSame(one: unknown, other: unknown): boolean {
+  return JSON.stringify(one) === JSON.stringify(other)
+}
+
+function named(filters: readonly OneclaudeFilter[], name: string): OneclaudeFilter | undefined {
+  return filters.find((filter) => filter.name === name)
+}
+
+// recordOf keeps the session's filters in its session state from the moment a
+// mod adds one, so they reach the pool through a stall, a quit, or a restart
+// of oneclaude, and calls changed each time state() answers something else.
+// It posts only the filters whose mod still runs, so a mod that is gone leaves
+// no filter behind. Each send posts the whole record as it is, one post at a
+// time per session, and a new session's record never waits on an older
+// session's post. It posts nothing when the pool's last 200 answered that
+// same record. A record the pool did not take goes at the next send, which
+// each status the pool answers makes. The plugin keeps the agents of the
+// records before.
+export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): SessionRecord {
+  let saved = mod.state.session.filters
   let agents: Readonly<Record<string, string>> = {}
-  let taken: string | undefined
-  let line: Line = { session: '', last: Promise.resolve(undefined) }
+  let confirmed: string | undefined
+  let turn: Turn | undefined
+  // refused holds why the pool refused a filter, until a mod adds that name again.
+  const refused = new Map<string, { readonly filter: OneclaudeFilter; readonly reason: string }>()
 
-  const post = async (session: string): Promise<string | undefined> => {
-    const key = await keyOf(mod)
-    if (key === undefined) return undefined
-    const running = await Promise.all(filters.map((filter) => mods.isLoaded(filter.name)))
-    const body = JSON.stringify({ session, project: sessions.current.project, agents, filters: filters.filter((_, at) => running[at]) })
-    const sent = `${mod.state.memory.pool} ${body}`
-    if (sent === taken) return undefined
-    const response = await manage(mod, key, '/plugins/oneclaude/session', { method: 'POST', body })
-    if (response === undefined || response.ok) {
-      if (response?.ok === true) taken = sent
-      return undefined
-    }
-    mod.log(`the pool refused the record of session ${session} with ${response.status}: ${response.text}`)
-    return response.status === 400 ? (JSON.parse(response.text) as { readonly error?: string }).error ?? response.text : undefined
+  // takenNow is what the pool took from this session. /clear, /resume and a
+  // fork start a session the pool has taken nothing from.
+  const takenNow = (): readonly OneclaudeFilter[] => {
+    const { taken } = mod.state.session
+    return taken?.session === sessions.current.id ? taken.filters : []
   }
-  // send answers the pool's refusal of the record, or undefined.
-  const send = (): Promise<string | undefined> => {
+  const state = () => ({ saved, taken: takenNow() })
+  let told = state()
+  const tell = (): void => {
+    const now = state()
+    if (isSame(now, told)) return
+    told = now
+    changed()
+  }
+  const save = (next: readonly OneclaudeFilter[]): void => {
+    if (isSame(next, saved)) return
+    saved = next
+    mod.state.session.filters = next
+    tell()
+  }
+  const take = (taken: OneclaudeState['session']['taken']): void => {
+    if (isSame(taken, mod.state.session.taken)) return
+    mod.state.session.taken = taken
+    tell()
+  }
+  // refuse puts a filter the pool refused back to the form the pool took, or
+  // out of the record when it took none, unless a mod changed it meanwhile.
+  const refuse = (filter: OneclaudeFilter, before: OneclaudeFilter | undefined, reason: string): void => {
+    refused.set(filter.name, { filter, reason })
+    if (!isSame(named(saved, filter.name), filter)) return
+    save(saved.flatMap((each) => (each.name !== filter.name ? [each] : before === undefined ? [] : [before])))
+  }
+
+  const post = async (session: string, wanted: readonly OneclaudeFilter[]): Promise<void> => {
+    const pool = await poolOf()
+    if (sessions.current.id !== session) return
+    mod.state.memory.pool = pool
+    if (mod.state.session.taken !== null && mod.state.session.taken.pool !== pool) take(null)
+    const running = await Promise.all(wanted.map((filter) => mods.isLoaded(filter.name)))
+    const project = sessions.current.project
+    const known = agents
+    const bodyOf = (filters: readonly OneclaudeFilter[]): string => JSON.stringify({ session, project, agents: known, filters })
+    // tried posts the record with these filters. It answers the reason of a
+    // refusal, 'taken', or nothing when the pool took and refused nothing, or
+    // the session ended meanwhile.
+    const tried = async (filters: readonly OneclaudeFilter[]): Promise<'taken' | { readonly refusal: string } | undefined> => {
+      const body = bodyOf(filters)
+      if (`${pool} ${body}` === confirmed) return 'taken'
+      const key = await keyOf(mod)
+      if (key === undefined) return undefined
+      const response = await manage(mod, key, '/plugins/oneclaude/session', { method: 'POST', body })
+      if (response !== undefined && !response.ok) mod.log(`the pool refused the record of session ${session} with ${response.status}: ${response.text}`)
+      if (response === undefined || sessions.current.id !== session) return undefined
+      if (response.ok) {
+        confirmed = `${pool} ${body}`
+        take({ pool, session, filters })
+        return 'taken'
+      }
+      return response.status === 400 ? { refusal: reasonOf(response.text) } : undefined
+    }
+
+    const all = wanted.filter((_, at) => running[at])
+    const answer = await tried(all)
+    if (answer === undefined || answer === 'taken') return
+    // A 400 refuses the whole record. So the filters that differ from what the
+    // pool took go one at a time, in order, onto the ones it took, and each
+    // the pool refuses goes back alone. When none differs, the pool stopped
+    // taking a filter it took before, and every one is tried.
+    const took = takenNow()
+    const isAsTaken = (filter: OneclaudeFilter): boolean => isSame(named(took, filter.name), filter)
+    const base = all.every(isAsTaken) ? [] : took
+    const differing = all.filter((filter) => !isSame(named(base, filter.name), filter))
+    let forms = new Map(base.map((filter) => [filter.name, filter]))
+    for (const filter of differing) {
+      const trial = new Map(forms).set(filter.name, filter)
+      const filters = all.flatMap(({ name }) => trial.get(name) ?? [])
+      const answered = isSame(filters, all) ? answer : await tried(filters)
+      if (answered === undefined) return
+      if (answered === 'taken') forms = trial
+      else refuse(filter, named(base, filter.name), answered.refusal)
+    }
+    await tried(all.flatMap(({ name }) => forms.get(name) ?? []))
+  }
+
+  const start = (session: string): Promise<void> => {
+    const current: Turn = { session, wanted: saved, ended: Promise.resolve() }
+    turn = current
+    current.ended = post(session, saved)
+      .catch((error: unknown) => mod.log(`oneclaude could not post the record of session ${session}: ${String(error)}`))
+      .finally(() => {
+        if (turn === current && current.next === undefined) turn = undefined
+      })
+    return current.ended
+  }
+  // send posts the record once the post under way ends, and ends when its own
+  // post does.
+  const send = (): Promise<void> => {
     const session = sessions.current.id
-    if (line.session !== session) line = { session, last: Promise.resolve(undefined) }
-    const current = line
-    const start = (): Promise<string | undefined> => {
-      current.next = undefined
-      return post(session)
-    }
-    current.next ??= current.last.then(start, start)
-    current.last = current.next
+    if (turn?.session !== session) return start(session)
+    const current = turn
+    current.next ??= current.ended.then(() => (turn === current ? start(session) : undefined))
     return current.next
-  }
-  const change = async (next: readonly OneclaudeFilter[]): Promise<void> => {
-    if (JSON.stringify(next) === JSON.stringify(filters)) return
-    const before = filters
-    filters = next
-    const refusal = await send()
-    if (refusal !== undefined) {
-      filters = before
-      throw new Error(refusal)
-    }
-    mod.state.session.filters = filters
   }
 
   return {
+    state,
+    // begin brings the filters to the session /clear, /resume or a fork
+    // started, whose own state holds none of them yet.
+    begin: async () => {
+      if (!isSame(saved, mod.state.session.filters)) mod.state.session.filters = saved
+      tell()
+      await send()
+    },
     addFilter: async (input) => {
       const filter = checked(input)
-      const at = filters.findIndex((saved) => saved.name === filter.name)
-      await change(at === -1 ? [...filters, filter] : filters.with(at, filter))
+      const { name } = filter
+      refused.delete(name)
+      save(named(saved, name) === undefined ? [...saved, filter] : saved.map((each) => (each.name === name ? filter : each)))
+      const isUnderWay = turn?.session === sessions.current.id && isSame(named(turn.wanted, name), filter)
+      await (isUnderWay ? turn!.ended : send())
+      const refusal = refused.get(name)
+      if (refusal !== undefined && isSame(refusal.filter, filter)) throw new Error(refusal.reason)
     },
-    removeFilter: async ({ name }) => change(filters.filter((saved) => saved.name !== name)),
+    removeFilter: async ({ name }) => {
+      if (named(saved, name) === undefined) return
+      save(saved.filter((filter) => filter.name !== name))
+      await send()
+    },
     addAgent: async (id, agentType) => {
       if (agents[id] === agentType) return
       agents = { ...agents, [id]: agentType }
       await send()
     },
-    send: async () => {
-      await send()
-    },
+    send,
+  }
+}
+
+// reasonOf is the error the pool names in a refusal, or its whole text.
+function reasonOf(text: string): string {
+  try {
+    return (JSON.parse(text) as { readonly error?: string }).error ?? text
+  } catch {
+    return text
   }
 }
