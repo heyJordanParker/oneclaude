@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'land/**']
+    branches: [main, 'land/**', 'release-*']
 
 permissions:
   contents: write
@@ -64,15 +64,11 @@ jobs:
       - name: Check and test the mod
         run: cmod check .
 
-      - name: Release the version when it is new
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      # A release branch holds the last version and the finished work picked onto it, so work
+      # still being checked on main stays out of the version.
+      - name: Release the version of a release branch, and list it on main
+        if: github.ref_name == format('release-{0}', steps.version.outputs.version)
         run: |
-          # cmod pushes this tag after the release has its files, so a release cut before it runs again.
-          tag="oneclaude--v${{ steps.version.outputs.version }}"
-          if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
-            echo "$tag is released already"
-            exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          cmod publish .
+          dev/release.sh
