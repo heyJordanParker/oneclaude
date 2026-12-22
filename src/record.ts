@@ -16,18 +16,19 @@ export type SessionRecord = {
 }
 
 function checked(input: OneclaudeFilter): OneclaudeFilter {
-  const { name, url, responses, timeoutSeconds, failOpen, observabilityMode } = input
+  const { name, url, interface: provided, metadata, responses, timeoutSeconds, failOpen, observabilityMode } = input
   if (typeof name !== 'string' || name === '') throw new Error('a filter needs its mod\'s name')
-  if (typeof url !== 'string' || url === '') throw new Error(`the ${name} filter needs its url`)
+  if (!url === !provided) throw new Error(`the ${name} filter needs a url or an interface, and not both`)
+  if (metadata !== undefined && (provided === undefined || typeof metadata !== 'object' || metadata === null || Array.isArray(metadata))) throw new Error(`the ${name} filter's metadata must be an object, beside an interface`)
   if (timeoutSeconds !== undefined && (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 120)) throw new Error(`the ${name} filter's timeoutSeconds must be a whole number from 1 to 120`)
   return {
     name,
-    url,
+    ...(provided === undefined ? { url } : { interface: provided, ...(metadata === undefined ? {} : { metadata }) }),
     ...(responses === true ? { responses } : {}),
     ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
     ...(failOpen === true ? { failOpen } : {}),
     ...(observabilityMode === true ? { observabilityMode } : {}),
-  }
+  } as OneclaudeFilter
 }
 
 // A Line is one session's posts: the one under way, and the next, which
