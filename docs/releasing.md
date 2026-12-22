@@ -12,12 +12,14 @@ A push to `main` that raises the version releases it. The [CI workflow](../.gith
 CI then:
 
 1. runs `make -C cli test` and `cmod check .`;
-2. skips the release when the tag `v<version>` exists, so a push that keeps the version releases nothing;
+2. skips the release when the tag `oneclaude--v<version>` exists, which `cmod publish` pushes once the release has its files, so a push that keeps the version releases nothing;
 3. runs `cmod publish .`, which:
    - builds the mod's release from the committed files `package.json` `files` lists, bundles its hooks, and validates it with `claude plugin validate --strict`;
    - runs `make dist` in `cli/` for every machine `package.json`'s `os` and `cpu` allow, which builds `oneclaude-darwin-arm64`, `oneclaude-darwin-x64`, `oneclaude-linux-arm64`, and `oneclaude-linux-x64`, each with its machine's routing plugin inside it;
    - writes `SHA256SUMS` for the release archive and the program;
-   - commits `.claude-plugin/marketplace.json`, tags `v<version>`, pushes the tag and the `release` branch, and creates the GitHub release with every file attached and the version's changelog section as its notes.
+   - commits `.claude-plugin/marketplace.json`, tags `v<version>`, creates the GitHub release with every file attached and the version's changelog section as its notes, then pushes the tag `oneclaude--v<version>` with the `release` branch, and `main` last.
+
+CI runs on GitHub's Intel Mac. When GitHub has no Mac for it, or loses the Mac halfway, the [rerun workflow](../.github/workflows/rerun-lost-runner.yml) starts the run again by itself, at most twice. It never starts a run again after a step failed.
 
 ## Release from your Mac
 
