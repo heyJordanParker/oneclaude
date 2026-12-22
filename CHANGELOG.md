@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.15.1]
+
+### Fixed
+- The `oneclaude/Filters` interface answers another mod once the pool took a filter. In 0.15.0 that answer failed, so a mod such as totalrecall could not show that its filter runs.
+
 ## [0.15.0]
 
 ### Added
