@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.14.1]
+
+### Fixed
+- An open session no longer rereads the pool's status when nothing in it changed. With two Codex accounts of one name in the pool, most requests any session made had every open session read the status again, which cost CPU in each one.
+
 ## [0.14.0]
 
 ### Added
