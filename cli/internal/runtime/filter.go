@@ -53,7 +53,7 @@ func (f Filter) problem() string {
 	case f.Interface != "" && f.ObservabilityMode:
 		return fmt.Sprintf("the %s filter has an interface, so it takes no observabilityMode", f.Name)
 	case f.URL != "" && !f.isLocal():
-		return fmt.Sprintf("the url of the %s filter must be an address on the machine the pool runs on, as http://127.0.0.1:4100/ or unix:/path/to/socket", f.Name)
+		return fmt.Sprintf("the url of the %s filter must be an address on the machine the proxy runs on, as http://127.0.0.1:4100/ or unix:/path/to/socket", f.Name)
 	}
 	return ""
 }

@@ -814,14 +814,14 @@ func (p *Plugin) managementRegister(payload []byte) ([]byte, error) {
 	p.mu.Unlock()
 	return okEnvelope(ManagementRegistrationResponse{
 		Routes: []ManagementRoute{
-			{Method: http.MethodGet, Path: mgmt + "/plugins/" + p.opts.Name + routeStatus, Description: "The pool's usage, pace, accounts and the last 24 hours of its log as JSON."},
+			{Method: http.MethodGet, Path: mgmt + "/plugins/" + p.opts.Name + routeStatus, Description: "The combined usage, pace, accounts and the last 24 hours of the log as JSON."},
 			{Method: http.MethodPost, Path: mgmt + "/plugins/" + p.opts.Name + routeRetry, Description: "Clears every block the proxy holds on the account {auth_index}, asks Anthropic about it once, and logs it."},
 			{Method: http.MethodPost, Path: mgmt + "/plugins/" + p.opts.Name + routeReset, Description: "Spends the limit reset Anthropic offers the account {auth_index}, which refills its week, and logs it."},
 			{Method: http.MethodPost, Path: mgmt + "/plugins/" + p.opts.Name + routeSession, Description: "Keeps a Claude Code session's record from the oneclaude mod: {session, project, agents, filters}."},
 		},
 		Resources: []ResourceRoute{
-			{Path: resource + resourceDashboardPath, Menu: "oneclaude", Description: "Your Claude pool, its accounts and the proxy"},
-			{Path: resource + resourceStatusPath, Description: "The pool's usage, pace, accounts and the last 24 hours of its log as JSON, for the oneclaude mod. With ?after={change} it answers at the next change, and with ?device={id} it marks the one answer per machine whose session reads the blocks of a blocks change."},
+			{Path: resource + resourceDashboardPath, Menu: "oneclaude", Description: "Your Claude accounts and the proxy"},
+			{Path: resource + resourceStatusPath, Description: "The combined usage, pace, accounts and the last 24 hours of the log as JSON, for the oneclaude mod. With ?after={change} it answers at the next change, and with ?device={id} it marks the one answer per machine whose session reads the blocks of a blocks change."},
 			{Path: resource + resourceHistoryPath, Description: "Each account's requests per hour and the log over the last 7 days as JSON, for the dashboard."},
 			{Path: resource + resourceUsagePath, Description: "Usage at API list prices for ?period=quarter|month|week|yesterday|today by ?by=account|model|agent|project|time, sorted by ?units=cost|tokens, as JSON."},
 		},

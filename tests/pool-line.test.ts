@@ -42,12 +42,12 @@ test('the toggle after the line shows - while the Accounts page is open', async 
 })
 
 test('the hint line says when the proxy does not answer', async () => {
-  expect(await hintLines(answering(new Error('connection refused')))).toContain('oneclaude: pool unreachable')
+  expect(await hintLines(answering(new Error('connection refused')))).toContain('oneclaude: proxy unreachable')
 })
 
 test('a session whose pool has not answered yet draws a waiting line', async () => {
   const { tested } = pooled(new Promise<HttpResponse>(() => {}))
-  expect(await hintLines(tested)).toContain('oneclaude: reading the pool')
+  expect(await hintLines(tested)).toContain('oneclaude: reading accounts')
 })
 
 test('the hint line says when the proxy runs without the plugin', async () => {
@@ -101,7 +101,7 @@ test('a pool silent past the time its last status named shows unreachable then, 
 
 test('a failed ask asks again after 1, 2, 4, 8, then every 16 seconds, at once after the pool answers', async () => {
   const { tested, pool } = pooled(new Error('connection refused'))
-  expect(await hintLines(tested)).toContain('oneclaude: pool unreachable')
+  expect(await hintLines(tested)).toContain('oneclaude: proxy unreachable')
   for (const ms of [1000, 2000, 4000, 8000, 16_000]) {
     pool.lapse(ms)
     await tested.settle()

@@ -72,7 +72,7 @@ test('Usage says what Not recorded means when a row has no agent type or project
   await tested.shown.view.press('tab:agent')
   const pane = await usagePane(tested)
   expect(pane).toMatch(/Not recorded( +\S+){6}/)
-  expect(pane.replace(/\s+/g, ' ')).toContain('Not recorded: requests from before oneclaude recorded agent types and projects, and from conversations whose record never reached the pool.')
+  expect(pane.replace(/\s+/g, ' ')).toContain('Not recorded: requests from before oneclaude recorded agent types and projects, and from conversations whose record never reached the proxy.')
 })
 
 test('a wide Usage table puts Cached, Share and Total after the token kinds, each column aligned', () => {

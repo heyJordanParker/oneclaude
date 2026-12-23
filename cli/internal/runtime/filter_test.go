@@ -486,7 +486,7 @@ func TestASessionRecordRefusesAFilterOffThePoolsMachine(t *testing.T) {
 	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	resp := sendRecord(t, p, sessionRecord{Session: "s1", Filters: []Filter{{Name: "memory", URL: "http://198.51.100.12:7777/"}}})
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(resp.Body), "the url of the memory filter must be an address on the machine the pool runs on") {
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(resp.Body), "the url of the memory filter must be an address on the machine the proxy runs on") {
 		t.Fatalf("a filter on another machine = %d %s, want it refused by name", resp.StatusCode, resp.Body)
 	}
 	if got := p.sessions.of("s1").Filters; got != nil {

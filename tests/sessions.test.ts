@@ -40,7 +40,7 @@ test('a record the pool refuses is logged with the refusal', async () => {
   const { tested } = recording(() => ({ status: 403, ok: false, headers: {}, text: '{"error":"remote management disabled"}' }))
   await tested.start()
   await tested.settle()
-  expect(tested.shown.debug.join('\n')).toContain('the pool refused the record of session test-session with 403: {"error":"remote management disabled"}')
+  expect(tested.shown.debug.join('\n')).toContain('the proxy refused the record of session test-session with 403: {"error":"remote management disabled"}')
 })
 
 test('a record post still on its way holds back no record of the session /clear starts', async () => {

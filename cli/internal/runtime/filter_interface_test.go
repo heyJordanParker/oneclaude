@@ -263,7 +263,7 @@ func TestAnInterfaceFilterNoOneProgramAnswersRefusesAndNamesWhy(t *testing.T) {
 	if got := refusal(several.pluginIn(t)); !strings.Contains(got, "memory on studio") || !strings.Contains(got, "memory on other-device") {
 		t.Errorf("with two programs: %s", got)
 	}
-	if got := refusal(pluginInStore(t, t.TempDir())); !strings.Contains(got, "as cmod serve does not run on the computer the pool runs on") {
+	if got := refusal(pluginInStore(t, t.TempDir())); !strings.Contains(got, "as cmod serve does not run on the computer the proxy runs on") {
 		t.Errorf("with no cmod serve: %s", got)
 	}
 }

@@ -61,9 +61,9 @@ test('a mod adds a filter by the cmod interface its program provides, with metad
 })
 
 test('the pool\'s refusal of a filter reaches the mod that added it, and the record keeps the filters before it', async () => {
-  const refusal = { status: 400, ok: false, headers: {}, text: '{"error":"the url of the memory filter must be an address on the machine the pool runs on, as http://127.0.0.1:4100/ or unix:/path/to/socket"}' }
+  const refusal = { status: 400, ok: false, headers: {}, text: '{"error":"the url of the memory filter must be an address on the machine the proxy runs on, as http://127.0.0.1:4100/ or unix:/path/to/socket"}' }
   const { tested, records } = recording((record) => (JSON.stringify(record.filters).includes('example.com') ? refusal : { status: 200, ok: true, headers: {}, text: '{}' }))
-  expect(await addFilter(tested, { name: 'memory', url: 'https://example.com/filter' })).toEqual({ deny: expect.stringContaining('the url of the memory filter must be an address on the machine the pool runs on') })
+  expect(await addFilter(tested, { name: 'memory', url: 'https://example.com/filter' })).toEqual({ deny: expect.stringContaining('the url of the memory filter must be an address on the machine the proxy runs on') })
   expect(await addFilter(tested, { name: 'memory', url: 'http://127.0.0.1:4100/', timeoutSeconds: 300 })).toEqual({ deny: expect.stringContaining('from 1 to 120') })
   await addFilter(tested, { name: 'inspect', url: 'unix:/tmp/inspect.sock' })
   expect(records.at(-1)?.record.filters).toEqual([{ name: 'inspect', url: 'unix:/tmp/inspect.sock' }])

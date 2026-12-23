@@ -1,8 +1,8 @@
-# Read the pool from another mod
+# Read the usage from another mod
 
-oneclaude's program provides the interface `oneclaude/Pool` to every app on the computer, so a mod in Claude Code, Herdr, or the browser reads what the pool line and the Accounts view show, acts on an account, and hears each change. cmod-claude-code draws the pool line and the Accounts view from it.
+oneclaude's program provides the interface `oneclaude/Pool` to every app on the computer, so a mod in Claude Code, Herdr, or the browser reads what the usage line and the Accounts view show, acts on an account, and hears each change. cmod-claude-code draws the usage line and the Accounts view from it.
 
-The program is `oneclaude serve`, which cmod runs as the mod's one copy on the computer while a Claude Code session runs oneclaude. It follows the pool that `ANTHROPIC_BASE_URL` names in Claude Code's user settings, as each session's pool line does, whichever session started it.
+The program is `oneclaude serve`, which cmod runs as the mod's one copy on the computer while a Claude Code session runs oneclaude. It follows the proxy that `ANTHROPIC_BASE_URL` names in Claude Code's user settings, as each session's usage line does, whichever session started it.
 
 Type the interface in your mod's `types/index.d.ts` with the shape oneclaude's [types/index.d.ts](../types/index.d.ts) gives it, then ask for the provider:
 
@@ -18,9 +18,9 @@ pool.onChange({}, async () => draw(await pool.status()))
 
 ## Methods
 
-- `status()` answers `{ reading, problem }`. `reading` is the pool's latest status and the proxy's blocks, or `null` before the pool first answers. `problem` is why the latest ask brought no status, `'proxy-down'`, `'plugin-off'`, or `'unreadable'`, while `reading` stays the last one the pool sent.
-- `usage({ period, by, units, project })` answers the Usage table the Accounts view shows, or `null` when the pool sends none. `by` also takes `'session'`, a row per Claude Code session id, and `'minute'`, which steps `'today'` or `'yesterday'` by the minute and a longer period as `'time'` does. `project`, a project's folder name such as `'oneclaude'`, limits the table to the requests of every folder with that name. A full path such as `'/Users/me/Developer/dent/worktrees/design'` limits it to that one folder, so two checkouts that share a name, as two repositories' `worktrees/design` do, count apart.
-- `retry({ account })` clears the proxy's blocks on the account and asks Anthropic about it once, as Retry does. `reset({ account })` spends the limit reset Anthropic offers the account, as Reset does. Each takes the account's name, and rejects with the cause the view shows when the pool did nothing.
+- `status()` answers `{ reading, problem }`. `reading` is the proxy's latest status and the proxy's blocks, or `null` before the proxy first answers. `problem` is why the latest ask brought no status, `'proxy-down'`, `'plugin-off'`, or `'unreadable'`, while `reading` stays the last one the proxy sent.
+- `usage({ period, by, units, project })` answers the Usage table the Accounts view shows, or `null` when the proxy sends none. `by` also takes `'session'`, a row per Claude Code session id, and `'minute'`, which steps `'today'` or `'yesterday'` by the minute and a longer period as `'time'` does. `project`, a project's folder name such as `'oneclaude'`, limits the table to the requests of every folder with that name. A full path such as `'/Users/me/Developer/dent/worktrees/design'` limits it to that one folder, so two checkouts that share a name, as two repositories' `worktrees/design` do, count apart.
+- `retry({ account })` clears the proxy's blocks on the account and asks Anthropic about it once, as Retry does. `reset({ account })` spends the limit reset Anthropic offers the account, as Reset does. Each takes the account's name, and rejects with the cause the view shows when the proxy did nothing.
 - `openPanel({ page })` opens the proxy's panel, `'dashboard'` or `'sign-in'`, in this computer's browser, logged in with oneclaude's management key, as Open dashboard, Add account, and Sign in do. The key stays inside oneclaude. Over ssh, or on Linux with no display, it rejects, because the computer has no browser to open.
 - `optimizePrompt()` answers `{ text }`, the prompt Optimize usage sends, worded from the last 30 days. Your mod sends it.
 
@@ -30,4 +30,4 @@ pool.onChange({}, async () => draw(await pool.status()))
 
 ## While cmod-claude-code runs
 
-While cmod-claude-code is loaded in a session, oneclaude adds no pool line and no Accounts view there, so turning cmod-claude-code on or off in `/plugin` swaps between the two. `/accounts` stays oneclaude's command.
+While cmod-claude-code is loaded in a session, oneclaude adds no usage line and no Accounts view there, so turning cmod-claude-code on or off in `/plugin` swaps between the two. `/accounts` stays oneclaude's command.

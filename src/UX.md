@@ -1,6 +1,6 @@
 # Every place
 
-## Read any text of oneclaude (not built)
+## Read any text of oneclaude
 Sees: the accounts together called "Combined usage", and never "pool".
 Goes to: stays
 

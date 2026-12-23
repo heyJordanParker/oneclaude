@@ -68,7 +68,7 @@ export async function hintLines(tested: ReturnType<typeof testMod>): Promise<str
 
 export const BAR = /[█▏▎▍▌▋▊▉]/
 
-export const since = `pool unreachable since ${momentOf(now, new Date().toISOString())}`
+export const since = `proxy unreachable since ${momentOf(now, new Date().toISOString())}`
 
 export const answered = (text: object): HttpResponse => ({ status: 200, ok: true, headers: {}, text: JSON.stringify(text) })
 

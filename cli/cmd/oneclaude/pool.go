@@ -344,7 +344,7 @@ func (w *watchedPool) act(ctx context.Context, name, action string) error {
 	}
 	w.mu.Unlock()
 	if !found {
-		return fmt.Errorf("The pool holds no account %s.", name)
+		return fmt.Errorf("The proxy holds no account %s.", name)
 	}
 	key := w.key()
 	if key == "" {
@@ -358,12 +358,12 @@ func (w *watchedPool) act(ctx context.Context, name, action string) error {
 	case response.status < 300:
 		return nil
 	case response.status == http.StatusUnauthorized:
-		return errors.New("401 Unauthorized: the pool rejected the management key. Enter it in the Install oneclaude tab.")
+		return errors.New("401 Unauthorized: the proxy rejected the management key. Enter it in the Install oneclaude tab.")
 	case response.status == http.StatusNotFound && len(bytes.TrimSpace(response.text)) == 0:
 		if version == "" {
 			version = "of another version"
 		}
-		return fmt.Errorf("404 Not Found: the pool runs oneclaude %s. Reload this session.", version)
+		return fmt.Errorf("404 Not Found: the proxy runs oneclaude %s. Reload this session.", version)
 	}
 	var answer struct {
 		Error string `json:"error"`

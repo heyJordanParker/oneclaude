@@ -7,7 +7,7 @@ oneclaude is a [cmod](https://github.com/heyJordanParker/cmod) mod: a Claude Cod
 - macOS 13 or later, or Linux with systemd, on arm64 or x64. oneclaude ships a build for each: `oneclaude-darwin-arm64`, `oneclaude-darwin-x64`, `oneclaude-linux-arm64`, and `oneclaude-linux-x64`.
 - [Claude Code](https://code.claude.com).
 - One or more Claude Pro or Max subscriptions.
-- [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8 or later listening on `127.0.0.1:8317`, its default port, or on another machine that Claude Code's `ANTHROPIC_BASE_URL` names ([A pool on another machine](#a-pool-on-another-machine)). With no CLIProxyAPI, the install step installs it: with [Homebrew](https://brew.sh) on macOS, and from CLIProxyAPI's own release on Linux.
+- [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8 or later listening on `127.0.0.1:8317`, its default port, or on another machine that Claude Code's `ANTHROPIC_BASE_URL` names ([A proxy on another machine](#a-proxy-on-another-machine)). With no CLIProxyAPI, the install step installs it: with [Homebrew](https://brew.sh) on macOS, and from CLIProxyAPI's own release on Linux.
 - Node.js with npm, or Bun, to install cmod.
 
 ## Install
@@ -34,15 +34,15 @@ A Claude Code session that already runs cmod loads oneclaude by itself once its 
 
 The install step runs `oneclaude install`. A progress bar in Claude Code, or the terminal for `cmod install`, shows each step.
 
-### A pool on another machine
+### A proxy on another machine
 
-One pool can serve every machine you run Claude Code on. Run CLIProxyAPI and oneclaude on one machine, such as a server on your Tailscale network named `homeserver`, and set `ANTHROPIC_BASE_URL` to `http://homeserver:8317` on each machine.
+One proxy can serve every machine you run Claude Code on. Run CLIProxyAPI and oneclaude on one machine, such as a server on your Tailscale network named `homeserver`, and set `ANTHROPIC_BASE_URL` to `http://homeserver:8317` on each machine.
 
-On a machine whose `ANTHROPIC_BASE_URL` names another machine, the install step prints `Claude Code uses the pool at http://homeserver:8317, so oneclaude sets up no proxy here.` and sets up nothing on it. It checks the management key `oneclaude` with one request to that pool, and keeps it once the pool takes it. The line under the prompt, `/accounts`, every button, Usage, and filters then use the pool there.
+On a machine whose `ANTHROPIC_BASE_URL` names another machine, the install step prints `Claude Code uses the proxy at http://homeserver:8317, so oneclaude sets up no proxy here.` and sets up nothing on it. It checks the management key `oneclaude` with one request to that proxy, and keeps it once the proxy takes it. The line under the prompt, `/accounts`, every button, Usage, and filters then use the proxy there.
 
-On macOS, a pool at an address on your local network, such as `http://192.168.1.20:8317`, needs Local Network access for the terminal app Claude Code runs in, in System Settings, Privacy & Security, Local Network. Claude Code and the install step both run in that app, so both reach the pool once it has access, and neither does before. Terminal has access without asking. A pool on Tailscale needs none.
+On macOS, a proxy at an address on your local network, such as `http://192.168.1.20:8317`, needs Local Network access for the terminal app Claude Code runs in, in System Settings, Privacy & Security, Local Network. Claude Code and the install step both run in that app, so both reach the proxy once it has access, and neither does before. Terminal has access without asking. A proxy on Tailscale needs none.
 
-On the pool's machine, the install step sets `management.allow-remote` to `true`, so the other machines can read and clear blocks and send each session's record.
+On the proxy's machine, the install step sets `management.allow-remote` to `true`, so the other machines can read and clear blocks and send each session's record.
 
 ### 1. Finding CLIProxyAPI
 
@@ -88,7 +88,7 @@ When Claude Code is logged in to a Claude account, oneclaude copies that login i
 
 The copy holds Claude Code's access token, never its refresh token, so copying never logs Claude Code out. Anthropic's refresh tokens work once: if the proxy also refreshed this login, Claude Code's next refresh would be refused, and Claude Code would sign itself out. Claude Code stays the only program that refreshes it. Each time Claude Code refreshes, the proxy's copy follows within a minute, or at once when Anthropic turns the copy's old token away. A copy made by an earlier version, which still holds the refresh token, loses it at the first minute.
 
-The one cost: when no Claude Code runs past the token's expiry, the copy shows signed out on the pool line and in `/accounts` until Claude Code next refreshes, and the minute after, it is back. **Sign in** on that account gives the pool a login of its own instead, which the proxy refreshes itself, and the copy then stops following Claude Code.
+The one cost: when no Claude Code runs past the token's expiry, the copy shows signed out on the usage line and in `/accounts` until Claude Code next refreshes, and the minute after, it is back. **Sign in** on that account gives oneclaude a login of its own instead, which the proxy refreshes itself, and the copy then stops following Claude Code.
 
 ### 5. Starting the proxy
 
@@ -106,11 +106,11 @@ Any other proxy stays as it is, so keep it on 8.0.35 or newer yourself.
 
 ### At the next session start
 
-Once the proxy answers with oneclaude's status, the mod sets `env.ANTHROPIC_BASE_URL` to `http://127.0.0.1:8317` in `~/.claude/settings.json`, and keeps every other value there. A base URL you set to another address stays as it is, and the mod shows the pool there.
+Once the proxy answers with oneclaude's status, the mod sets `env.ANTHROPIC_BASE_URL` to `http://127.0.0.1:8317` in `~/.claude/settings.json`, and keeps every other value there. A base URL you set to another address stays as it is, and the mod shows the accounts there.
 
 ## Add your other accounts
 
-Run `/accounts` and press **Add account**. The proxy's control panel opens at its OAuth login page. It is already signed in. Log in to each Claude subscription you have. On a machine that uses a pool on another machine, the login sends your browser to an address on `localhost` that doesn't load: copy that whole address into the panel's Callback URL field and submit it. A Codex account logged in there shows its weekly usage in the Accounts tab too.
+Run `/accounts` and press **Add account**. The proxy's control panel opens at its OAuth login page. It is already signed in. Log in to each Claude subscription you have. On a machine that uses a proxy on another machine, the login sends your browser to an address on `localhost` that doesn't load: copy that whole address into the panel's Callback URL field and submit it. A Codex account logged in there shows its weekly usage in the Accounts tab too.
 
 ## Update
 
@@ -146,4 +146,4 @@ oneclaude --version
 curl -s http://127.0.0.1:8317/v0/resource/plugins/oneclaude/status.json
 ```
 
-The status answers the version the proxy runs, the pool, and every account. `cmod list` shows whether cmod set oneclaude up.
+The status answers the version the proxy runs, the combined usage, and every account. `cmod list` shows whether cmod set oneclaude up.

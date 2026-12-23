@@ -117,7 +117,7 @@ export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): Session
       const key = await keyOf(mod)
       if (key === undefined) return undefined
       const response = await manage(mod, key, '/plugins/oneclaude/session', { method: 'POST', body })
-      if (response !== undefined && !response.ok) mod.log(`the pool refused the record of session ${session} with ${response.status}: ${response.text}`)
+      if (response !== undefined && !response.ok) mod.log(`the proxy refused the record of session ${session} with ${response.status}: ${response.text}`)
       if (response === undefined || sessions.current.id !== session) return undefined
       if (response.ok) {
         confirmed = `${pool} ${body}`
