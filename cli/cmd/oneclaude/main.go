@@ -75,6 +75,9 @@ Usage:
             cmod's data folder for oneclaude when left out
 `
 
+// hashCost is what one hash of the management key costs. The tests lower it.
+var hashCost = bcrypt.DefaultCost
+
 func main() {
 	command := ""
 	if len(os.Args) > 1 {
@@ -529,7 +532,7 @@ func apply(built plugin, configPath, folder, data string, shared, remove bool) (
 		return "", err
 	}
 	if secret == "" {
-		hash, err := bcrypt.GenerateFromPassword([]byte(managementKey), bcrypt.DefaultCost)
+		hash, err := bcrypt.GenerateFromPassword([]byte(managementKey), hashCost)
 		if err != nil {
 			return "", err
 		}

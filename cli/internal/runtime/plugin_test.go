@@ -17,8 +17,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/heyJordanParker/oneclaude/cli/internal/model"
 	"github.com/heyJordanParker/oneclaude/cli/internal/usage"
 )
@@ -105,6 +107,7 @@ func weekly(used float64, resetIn time.Duration) http.Header {
 const enabled = "enabled: true"
 
 func TestAConversationStaysOnItsAccount(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	accounts := []string{"a@x.json", "b@x.json"}
 	first, _ := send(t, p, "r1", "s1", "", "claude-opus-5-5", accounts, weekly(0.5, 48*time.Hour), 200)
@@ -122,6 +125,7 @@ func TestAConversationStaysOnItsAccount(t *testing.T) {
 }
 
 func TestANewConversationGoesToTheAccountMostBehind(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	send(t, p, "r1", "s1", "", "claude-opus-5-5", []string{"soon"}, weekly(0.6, 20*time.Hour), 200)
 	send(t, p, "r2", "s2", "", "claude-opus-5-5", []string{"late"}, weekly(0.4, 5*24*time.Hour), 200)
@@ -132,6 +136,7 @@ func TestANewConversationGoesToTheAccountMostBehind(t *testing.T) {
 }
 
 func TestANewSubagentIsRefusedWhenEveryAccountIsFull(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	accounts := []string{"a", "b"}
 	for i := 0; i < 12; i++ {
@@ -170,6 +175,7 @@ func TestANewSubagentIsRefusedWhenEveryAccountIsFull(t *testing.T) {
 }
 
 func TestOtherProvidersAreDeclined(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	in := call[RequestInterceptResponse](t, p, MethodRequestInterceptBefore, RequestInterceptRequest{Model: "gpt-5", Headers: agentHeaders("s", "")})
 	if len(in.Headers) != 0 || in.Terminate {
@@ -182,6 +188,7 @@ func TestOtherProvidersAreDeclined(t *testing.T) {
 }
 
 func TestDisabledDeclinesEverything(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, "enabled: false")
 	pick := call[SchedulerPickResponse](t, p, MethodSchedulerPick, SchedulerPickRequest{Provider: "claude", Model: "claude-opus-5-5", Candidates: []SchedulerAuthCandidate{{ID: "a", Provider: "claude"}}})
 	if pick.Handled {
@@ -190,6 +197,7 @@ func TestDisabledDeclinesEverything(t *testing.T) {
 }
 
 func TestAThrottleIsLoggedOnceAndAQuotaRefusalIsNot(t *testing.T) {
+	t.Parallel()
 	now, setNow := testClock()
 	p := newClockedPlugin(t, enabled, now)
 	send(t, p, "r1", "s1", "", "claude-opus-5-5", []string{"claude-ada@x.json"}, http.Header{}, http.StatusTooManyRequests)
@@ -212,6 +220,7 @@ func TestAThrottleIsLoggedOnceAndAQuotaRefusalIsNot(t *testing.T) {
 }
 
 func TestTheLogRecordsEachAccountsFailuresOncePerEpisodeAndLeavesOutCancelledRequests(t *testing.T) {
+	t.Parallel()
 	now, setNow := testClock()
 	p := newClockedPlugin(t, enabled, now)
 	fail := func(id, account string, status int) {
@@ -240,6 +249,7 @@ func TestTheLogRecordsEachAccountsFailuresOncePerEpisodeAndLeavesOutCancelledReq
 }
 
 func TestAConnectionThatFailsLogsItsCauseOnceForEveryAccount(t *testing.T) {
+	t.Parallel()
 	now, setNow := testClock()
 	p := newClockedPlugin(t, enabled, now)
 	fail := func(id, account string, status int, body string) {
@@ -267,6 +277,7 @@ func TestAConnectionThatFailsLogsItsCauseOnceForEveryAccount(t *testing.T) {
 }
 
 func TestEachFailedConnectionReadsAsItsCause(t *testing.T) {
+	t.Parallel()
 	for err, want := range map[string]string{
 		`Post "https://api.anthropic.com/v1/messages?beta=true": claude tls: dial upstream: dial tcp: lookup api.anthropic.com on 127.0.0.53:53: read udp 127.0.0.1:50528->127.0.0.53:53: i/o timeout`: "the DNS lookup of api.anthropic.com timed out",
 		`Post "https://api.anthropic.com/v1/messages?beta=true": dial tcp: lookup api.anthropic.com: no such host`:                                                                                     "the DNS lookup of api.anthropic.com failed",
@@ -292,6 +303,7 @@ func TestEachFailedConnectionReadsAsItsCause(t *testing.T) {
 }
 
 func TestA504TheProxyMadeFromItsOwnDeadlineLogsTheNetworkLine(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	call[struct{}](t, p, MethodUsageHandle, UsageRecord{RequestID: "deadline", Provider: "claude", Model: "claude-opus-5-5", AuthID: "claude-ada@x.json", Failed: true, Failure: UsageFailure{StatusCode: http.StatusGatewayTimeout, Body: `Post "https://api.anthropic.com/v1/messages?beta=true": context deadline exceeded`}})
 	call[struct{}](t, p, MethodUsageHandle, UsageRecord{RequestID: "deadline-bob", Provider: "claude", Model: "claude-opus-5-5", AuthID: "claude-bob@x.json", Failed: true, Failure: UsageFailure{StatusCode: http.StatusGatewayTimeout, Body: `Post "https://api.anthropic.com/v1/messages?beta=true": context deadline exceeded`}})
@@ -305,6 +317,7 @@ func TestA504TheProxyMadeFromItsOwnDeadlineLogsTheNetworkLine(t *testing.T) {
 }
 
 func TestA504FromAnthropicKeepsItsLine(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	call[struct{}](t, p, MethodUsageHandle, UsageRecord{RequestID: "gateway", Provider: "claude", Model: "claude-opus-5-5", AuthID: "claude-ada@x.json", Failed: true, Failure: UsageFailure{StatusCode: http.StatusGatewayTimeout, Body: `{"type":"error","error":{"type":"timeout_error","message":"Request timed out"}}`}})
 	var texts []string
@@ -317,6 +330,7 @@ func TestA504FromAnthropicKeepsItsLine(t *testing.T) {
 }
 
 func TestA504WithAnHTMLBodyFromACDNKeepsItsLine(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	call[struct{}](t, p, MethodUsageHandle, UsageRecord{RequestID: "cdn", Provider: "claude", Model: "claude-opus-5-5", AuthID: "claude-ada@x.json", Failed: true, Failure: UsageFailure{StatusCode: http.StatusGatewayTimeout, Body: `<html><head><title>504 Gateway Time-out</title></head><body><center><h1>504 Gateway Time-out</h1></center></body></html>`}})
 	var texts []string
@@ -329,6 +343,7 @@ func TestA504WithAnHTMLBodyFromACDNKeepsItsLine(t *testing.T) {
 }
 
 func TestABlockOnAnAccountThatJustAnsweredIsCleared(t *testing.T) {
+	t.Parallel()
 	var (
 		mu    sync.Mutex
 		reset []string
@@ -359,7 +374,7 @@ func TestABlockOnAnAccountThatJustAnsweredIsCleared(t *testing.T) {
 	call[struct{}](t, p, MethodUsageHandle, UsageRecord{RequestID: "ok-dan", Provider: "claude", Model: "claude-opus-5-5", AuthID: "claude-dan@x.json"})
 	call[struct{}](t, p, MethodUsageHandle, UsageRecord{RequestID: "spent-dan", Provider: "claude", Model: "claude-opus-5-5", AuthID: "claude-dan@x.json", Failed: true, Failure: UsageFailure{StatusCode: http.StatusTooManyRequests}, ResponseHeaders: spent})
 	call[struct{}](t, p, MethodUsageHandle, UsageRecord{RequestID: "404-dan", Provider: "claude", Model: "claude-opus-5-5", AuthID: "claude-dan@x.json", AuthIndex: "index-dan", Failed: true, Failure: notFound})
-	p.host.drain(time.Second)
+	p.host.drain(time.Minute)
 	sort.Strings(reset)
 	if !slices.Equal(reset, []string{"index-claude-ada@x.json", "index-claude-ada@x.json", "index-claude-bob@x.json"}) {
 		t.Fatalf("reset = %v, want ada at each 404 and bob, which answered Opus 5.5 before, and not cy, or dan, whose week is spent", reset)
@@ -383,6 +398,7 @@ func TestABlockOnAnAccountThatJustAnsweredIsCleared(t *testing.T) {
 }
 
 func TestUsageImportsTheRequestsFromBeforeTheLogOnceUnderNoAccountRecorded(t *testing.T) {
+	t.Parallel()
 	root := claudeProjects(t)
 	folder := filepath.Join(root, "-Users-turing-dotfiles")
 	before := model.Tokens{Input: 10, Output: 1_000_000}
@@ -418,6 +434,7 @@ func TestUsageImportsTheRequestsFromBeforeTheLogOnceUnderNoAccountRecorded(t *te
 }
 
 func TestTheImportCountsAResponseClaudeCodeWroteAsOneLinePerContentBlockOnce(t *testing.T) {
+	t.Parallel()
 	root := claudeProjects(t)
 	at := testNow.AddDate(0, 0, -10)
 	block := func(index int, output int64) string {
@@ -442,6 +459,7 @@ func TestTheImportCountsAResponseClaudeCodeWroteAsOneLinePerContentBlockOnce(t *
 }
 
 func TestTheImportLeavesOutRequestsToModelsThatAreNotClaude(t *testing.T) {
+	t.Parallel()
 	root := claudeProjects(t)
 	at := testNow.AddDate(0, 0, -10).Format(time.RFC3339Nano)
 	appendTo(t, filepath.Join(root, "-Users-turing-dotfiles", "s1.jsonl"),
@@ -455,6 +473,7 @@ func TestTheImportLeavesOutRequestsToModelsThatAreNotClaude(t *testing.T) {
 }
 
 func TestALoadRepairsTheLinesAnEarlierImportCountedOncePerContentBlockOnce(t *testing.T) {
+	t.Parallel()
 	at := testNow.AddDate(0, 0, -10)
 	imported := func(after time.Duration, modelID, project string, tokens model.Tokens) requestLine {
 		return requestLine{At: at.Add(after), Model: modelID, Family: model.FamilyOf(modelID), Project: project, Outcome: "ok", Tokens: tokens}
@@ -568,6 +587,7 @@ func linesIn(t *testing.T, path string) []requestLine {
 }
 
 func TestTimeStepsByTheHourOverADayAndByTheWeekOver90Days(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var log bytes.Buffer
 	for _, at := range []time.Time{testNow.Add(-3 * time.Hour), testNow.Add(-time.Hour), testNow.AddDate(0, 0, -40)} {
@@ -593,6 +613,7 @@ func TestTimeStepsByTheHourOverADayAndByTheWeekOver90Days(t *testing.T) {
 }
 
 func TestGarbageNeverFailsARequest(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	for _, method := range []string{MethodRequestInterceptBefore, MethodSchedulerPick, MethodUsageHandle, MethodManagementHandle} {
 		if raw, ok := p.Call(method, []byte("{not json")); !ok {
@@ -602,6 +623,7 @@ func TestGarbageNeverFailsARequest(t *testing.T) {
 }
 
 func TestAPanicNeverFailsARequest(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	p.agents = nil
 	pick := call[SchedulerPickResponse](t, p, MethodSchedulerPick, SchedulerPickRequest{Provider: "claude", Model: "claude-opus-5-5", Options: SchedulerOptions{Headers: map[string][]string{headerKey: {"s1"}}}, Candidates: []SchedulerAuthCandidate{{ID: "a", Provider: "claude"}}})
@@ -616,6 +638,7 @@ func TestAPanicNeverFailsARequest(t *testing.T) {
 }
 
 func TestTheDashboardIsThePanelsFirstPageAndTheStatusKeepsItsJSON(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	send(t, p, "r1", "s1", "", "claude-opus-5-5", []string{"claude-turing@example.com.json"}, weekly(0.58, 48*time.Hour), 200)
 	reg := call[ManagementRegistrationResponse](t, p, MethodManagementRegister, ManagementRegistrationRequest{BasePath: "/v0/management", ResourceBasePath: "/v0/resource/plugins/oneclaude"})
@@ -657,6 +680,7 @@ func TestTheDashboardIsThePanelsFirstPageAndTheStatusKeepsItsJSON(t *testing.T) 
 }
 
 func TestAConversationKeepsItsAccountAcrossAReload(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + dir)})
 	p := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return testNow }})
@@ -673,6 +697,7 @@ func TestAConversationKeepsItsAccountAcrossAReload(t *testing.T) {
 }
 
 func TestUsageSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + dir)})
 	p := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return testNow }})
@@ -723,6 +748,7 @@ func paceOf(t *testing.T, p *Plugin) float64 {
 }
 
 func TestPaceIsHowFastThePoolSpendsNowAgainstWhatItsQuotaAffords(t *testing.T) {
+	t.Parallel()
 	p, set := pacePlugin(t)
 	spendADay(t, p, set, func(hour int) float64 { return 0.06 + 0.01*float64(hour) })
 	set(testNow.Add(-10 * time.Minute))
@@ -739,6 +765,7 @@ func TestPaceIsHowFastThePoolSpendsNowAgainstWhatItsQuotaAffords(t *testing.T) {
 }
 
 func TestPaceLearnsAcrossANewWeek(t *testing.T) {
+	t.Parallel()
 	p, set := pacePlugin(t)
 	spendADay(t, p, set, func(hour int) float64 {
 		if hour < 12 {
@@ -755,6 +782,7 @@ func TestPaceLearnsAcrossANewWeek(t *testing.T) {
 }
 
 func TestPaceKnowsAFreshWeekFromTheWeekBefore(t *testing.T) {
+	t.Parallel()
 	p, set := pacePlugin(t)
 	for hour := 0; hour < 24; hour++ {
 		set(testNow.Add(time.Duration(hour-120) * time.Hour))
@@ -770,6 +798,7 @@ func TestPaceKnowsAFreshWeekFromTheWeekBefore(t *testing.T) {
 }
 
 func TestAnAccountWithNoQuotaMovedTakesThePoolsQuotaPerDollar(t *testing.T) {
+	t.Parallel()
 	p, set := pacePlugin(t)
 	spendADay(t, p, set, func(hour int) float64 { return 0.06 + 0.01*float64(hour) })
 	set(testNow.Add(-5 * time.Minute))
@@ -783,6 +812,7 @@ func TestAnAccountWithNoQuotaMovedTakesThePoolsQuotaPerDollar(t *testing.T) {
 }
 
 func TestPaceIsUnknownUntilTheQuotaPerDollarIsLearned(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	spendQuota(t, p, "r1", "a", 10, 0.30)
 	if st := p.Status(); st.Pool.Pace != nil {
@@ -791,6 +821,7 @@ func TestPaceIsUnknownUntilTheQuotaPerDollarIsLearned(t *testing.T) {
 }
 
 func TestPaceLearnsFromTheRequestLogAfterAReload(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + dir)})
 	now, set := testClock()
@@ -834,6 +865,7 @@ func requestsIn(h History) (total int, byHour map[int64]int) {
 }
 
 func TestHistoryCountsEachAccountsRequestsByTheHour(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	call[ManagementRegistrationResponse](t, p, MethodManagementRegister, ManagementRegistrationRequest{BasePath: "/v0/management", ResourceBasePath: "/v0/resource/plugins/oneclaude"})
 	account := []string{"claude-turing@example.com.json"}
@@ -853,6 +885,7 @@ func TestHistoryCountsEachAccountsRequestsByTheHour(t *testing.T) {
 }
 
 func TestHistoryKeepsTheRequestsOfAnEarlierLoad(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + dir)})
 	account := []string{"claude-turing@example.com.json"}
@@ -881,11 +914,12 @@ func TestHistoryKeepsTheRequestsOfAnEarlierLoad(t *testing.T) {
 }
 
 func TestHistoryReadsOnlyTheLastWeekOfTheRequestLog(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var log bytes.Buffer
 	for hoursAgo := 240; hoursAgo >= 1; hoursAgo-- {
-		for i := 0; i < 20; i++ {
-			line, _ := json.Marshal(requestLine{At: testNow.Add(-time.Duration(hoursAgo)*time.Hour + time.Duration(i)*time.Minute), Family: "opus", Account: "0000beef", Outcome: "ok"})
+		for i := 0; i < 4; i++ {
+			line, _ := json.Marshal(requestLine{At: testNow.Add(-time.Duration(hoursAgo)*time.Hour + time.Duration(i)*time.Minute), Family: "opus", Project: strings.Repeat("p", 1000), Account: "0000beef", Outcome: "ok"})
 			log.Write(append(line, '\n'))
 		}
 	}
@@ -902,8 +936,8 @@ func TestHistoryReadsOnlyTheLastWeekOfTheRequestLog(t *testing.T) {
 	call[ManagementRegistrationResponse](t, p, MethodManagementRegister, ManagementRegistrationRequest{BasePath: "/v0/management", ResourceBasePath: "/v0/resource/plugins/oneclaude"})
 	h, _ := history(t, p)
 	total, byHour := requestsIn(h)
-	if total != 168*20 || len(byHour) != 168 || byHour[testNow.Add(-168*time.Hour).Unix()] != 20 || byHour[testNow.Add(-169*time.Hour).Unix()] != 0 {
-		t.Fatalf("history holds %d requests in %d hours, want %d in 168", total, len(byHour), 168*20)
+	if total != 168*4 || len(byHour) != 168 || byHour[testNow.Add(-168*time.Hour).Unix()] != 4 || byHour[testNow.Add(-169*time.Hour).Unix()] != 0 {
+		t.Fatalf("history holds %d requests in %d hours, want %d in 168", total, len(byHour), 168*4)
 	}
 }
 
@@ -956,6 +990,7 @@ func costOf(row UsageRow) float64 {
 }
 
 func TestUsageSplitsAPeriodByAccountModelAgentAndProjectAtListPrices(t *testing.T) {
+	t.Parallel()
 	p := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return testNow }})
 	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + t.TempDir())})
 	p.Call(MethodPluginRegister, cfg)
@@ -996,8 +1031,9 @@ func TestUsageSplitsAPeriodByAccountModelAgentAndProjectAtListPrices(t *testing.
 }
 
 func TestUsageSplitsADayBySessionAndStepsOneProjectByTheMinute(t *testing.T) {
-	now := testNow
-	p := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return now }})
+	t.Parallel()
+	now, setNow := testClock()
+	p := New(Options{Name: "oneclaude", NoPoller: true, Now: now})
 	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + t.TempDir())})
 	p.Call(MethodPluginRegister, cfg)
 	defer p.Shutdown()
@@ -1006,7 +1042,7 @@ func TestUsageSplitsADayBySessionAndStepsOneProjectByTheMinute(t *testing.T) {
 	account := "claude-turing@example.com.json"
 	spend(t, p, "r1", "s1", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 100})
 	spend(t, p, "r2", "s2", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 7})
-	now = now.Add(time.Minute)
+	setNow(now().Add(time.Minute))
 	spend(t, p, "r3", "s1", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 20})
 
 	sessions := usageOf(t, p, "today", "session")
@@ -1014,7 +1050,7 @@ func TestUsageSplitsADayBySessionAndStepsOneProjectByTheMinute(t *testing.T) {
 		t.Fatalf("by session = %+v, want s1 with 120 output tokens, then s2 with 7", sessions)
 	}
 	minutes := usageIn(t, p, "today", "minute", "dotfiles")
-	first, second := testNow.In(time.Local), now.In(time.Local)
+	first, second := testNow.In(time.Local), now().In(time.Local)
 	if len(minutes.Rows) != 2 || minutes.Rows[0].Key != second.Format("2006-01-02 15:04") || minutes.Rows[0].Label != second.Format("15:04") || minutes.Rows[0].Tokens.Output != 20 || minutes.Rows[1].Label != first.Format("15:04") || minutes.Rows[1].Tokens.Output != 100 {
 		t.Fatalf("dotfiles by minute = %+v, want its two minutes newest first, without cmod's request", minutes.Rows)
 	}
@@ -1030,6 +1066,7 @@ func TestUsageSplitsADayBySessionAndStepsOneProjectByTheMinute(t *testing.T) {
 }
 
 func TestUsageCountsTwoCheckoutsWithOneNameApartByTheirPath(t *testing.T) {
+	t.Parallel()
 	now := testNow
 	dir := t.TempDir()
 	p := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return now }})
@@ -1064,6 +1101,7 @@ func TestUsageCountsTwoCheckoutsWithOneNameApartByTheirPath(t *testing.T) {
 }
 
 func TestUsageKeepsNinetyDaysAndPricesALineWithoutItsModelAsItsFamilysNewest(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var log bytes.Buffer
 	for _, daysAgo := range []int{100, 20} {
@@ -1093,6 +1131,7 @@ func TestUsageKeepsNinetyDaysAndPricesALineWithoutItsModelAsItsFamilysNewest(t *
 }
 
 func TestALoadFillsInTheAgentAndProjectOfLinesLoggedBeforeOneclaudeRecordedThem(t *testing.T) {
+	t.Parallel()
 	root := claudeProjects(t)
 	folder := filepath.Join(root, "-Users-turing-dotfiles")
 	main := model.Tokens{Input: 2, Output: 5411, CacheRead: 66598, CacheWrite: 19897}
@@ -1180,6 +1219,7 @@ func proxyWithCodex(t *testing.T) HostFunc {
 }
 
 func TestASignedOutAccountShowsUntilItAnswersAgainAndLogsOnce(t *testing.T) {
+	t.Parallel()
 	host := func(method string, payload []byte) ([]byte, error) {
 		switch method {
 		case MethodHostAuthList:
@@ -1212,6 +1252,7 @@ func TestASignedOutAccountShowsUntilItAnswersAgainAndLogsOnce(t *testing.T) {
 }
 
 func TestRetryClearsTheBlocksAndBringsBackARefusedAccountWithOneAsk(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var reset []string
 	asks := 0
@@ -1284,6 +1325,7 @@ func TestRetryClearsTheBlocksAndBringsBackARefusedAccountWithOneAsk(t *testing.T
 }
 
 func TestARefusedAccountComesBackAtItsNextCheck(t *testing.T) {
+	t.Parallel()
 	refused := true
 	host := func(method string, payload []byte) ([]byte, error) {
 		switch method {
@@ -1326,6 +1368,7 @@ func TestARefusedAccountComesBackAtItsNextCheck(t *testing.T) {
 }
 
 func TestStatusShowsACodexAccountsWeeklyUsageApartFromThePool(t *testing.T) {
+	t.Parallel()
 	p := New(Options{Name: "oneclaude", Version: "test", NoPoller: true, Host: proxyWithCodex(t), Now: func() time.Time { return testNow }})
 	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + t.TempDir()), SchemaVersion: 1})
 	p.Call(MethodPluginRegister, cfg)
@@ -1381,7 +1424,7 @@ func TestTheLongPollAnswersAtTheNextChange(t *testing.T) {
 		if st.Change <= before.Change || st.Pool.Agents != 1 {
 			t.Fatalf("got change %d with %d agents, want a change after %d with the new agent", st.Change, st.Pool.Agents, before.Change)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("status did not answer the change")
 	}
 }
@@ -1399,7 +1442,7 @@ func TestTheLongPollAnswersAtItsDeclaredWait(t *testing.T) {
 		if waited := time.Since(asked); waited < 100*time.Millisecond || st.Change != before.Change {
 			t.Fatalf("answered after %v with change %d, want the same change after the longest wait", waited, st.Change)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("status waited past its longest wait")
 	}
 }
@@ -1416,7 +1459,7 @@ func TestQuiesceAnswersEveryWaitingAsk(t *testing.T) {
 			if st.Change != 0 {
 				t.Fatalf("a quiesced plugin answered with change %d, so its readers would ask it again at once", st.Change)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("a waiting ask outlived the plugin's quiesce")
 		}
 	}
@@ -1429,6 +1472,7 @@ func TestQuiesceAnswersEveryWaitingAsk(t *testing.T) {
 }
 
 func TestARequestThatChangesNothingTheStatusShowsCountsNoChange(t *testing.T) {
+	t.Parallel()
 	var ticks atomic.Int64
 	p := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return testNow.Add(time.Duration(ticks.Add(1)) * time.Millisecond) }})
 	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + t.TempDir())})
@@ -1452,6 +1496,7 @@ func TestARequestThatChangesNothingTheStatusShowsCountsNoChange(t *testing.T) {
 }
 
 func TestTwoCodexAccountsOfOneNameCountNoChangeWhileNothingChanges(t *testing.T) {
+	t.Parallel()
 	host := func(method string, _ []byte) ([]byte, error) {
 		if method == MethodHostAuthList {
 			return okEnvelope(HostAuthListResponse{Files: []HostAuthFileEntry{
@@ -1483,6 +1528,7 @@ func TestTwoCodexAccountsOfOneNameCountNoChangeWhileNothingChanges(t *testing.T)
 }
 
 func TestOneAnswerPerMachineReadsEachBlocksChange(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	call[ManagementRegistrationResponse](t, p, MethodManagementRegister, ManagementRegistrationRequest{BasePath: "/v0/management", ResourceBasePath: "/v0/resource/plugins/oneclaude"})
 	reads := func(device string) bool {
@@ -1507,6 +1553,7 @@ func TestOneAnswerPerMachineReadsEachBlocksChange(t *testing.T) {
 }
 
 func TestOnlyAFailedRequestTheAnswerAfterOneOrARetryCountsABlocksChange(t *testing.T) {
+	t.Parallel()
 	host := func(method string, payload []byte) ([]byte, error) {
 		if method == MethodHostAuthList {
 			return okEnvelope(HostAuthListResponse{Files: []HostAuthFileEntry{{ID: "a@x.json", AuthIndex: "a1", Type: "claude", Email: "ada@x"}}})
@@ -1547,6 +1594,7 @@ func TestOnlyAFailedRequestTheAnswerAfterOneOrARetryCountsABlocksChange(t *testi
 }
 
 func TestAFailedConnectionAndTheAnswerAfterItCountABlocksChange(t *testing.T) {
+	t.Parallel()
 	now, setNow := testClock()
 	p := newClockedPlugin(t, enabled, now)
 	blocksChange := func() uint64 { return p.Status().BlocksChange }
@@ -1684,23 +1732,24 @@ func newClockedCredentialPlugin(t *testing.T, dir string, now func() time.Time) 
 }
 
 // statusUntil asks for status.json after each change, as the mod does, until
-// the status shows what done looks for or the second is up.
+// the status shows what done looks for or a minute is up, which only a hang
+// reaches.
 func statusUntil(t *testing.T, p *Plugin, done func(Status) bool) (Status, time.Duration) {
 	t.Helper()
 	asked := time.Now()
-	limit := time.After(time.Second)
+	limit := time.After(time.Minute)
 	st := p.Status()
 	for !done(st) {
 		select {
 		case st = <-statusAfter(t, p, st.Change):
 		case <-limit:
-			t.Fatalf("the status did not change within a second: %+v", st)
+			t.Fatalf("the status did not change within a minute: %+v", st)
 		}
 	}
 	return st, time.Since(asked)
 }
 
-func TestARewrittenCredentialSignsItsAccountInWithinASecondWithNoPollDue(t *testing.T) {
+func TestARewrittenCredentialSignsItsAccountInWithNoPollDue(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "claude-ada@x.json")
 	writeCredential(t, path, "expired")
@@ -1710,7 +1759,7 @@ func TestARewrittenCredentialSignsItsAccountInWithinASecondWithNoPollDue(t *test
 		t.Fatalf("ada = %+v, want signed out after Anthropic rejected her login", st.Accounts[0])
 	}
 	writeCredential(t, path, "signed-in")
-	st, took := statusUntil(t, p, func(st Status) bool { return !st.Accounts[0].SignedOut })
+	st, took := statusUntil(t, p, func(st Status) bool { return !st.Accounts[0].SignedOut && st.Accounts[0].Known })
 	if !st.Accounts[0].Known || st.Accounts[0].Used != 0.4 {
 		t.Fatalf("ada = %+v, want her usage read with the new login", st.Accounts[0])
 	}
@@ -1732,6 +1781,50 @@ func TestANewLoginJoinsThePoolThoughTheProxyListsItOnlyAfterItsOwnWatch(t *testi
 		t.Fatalf("accounts = %+v, want ada, read with her new login", st.Accounts)
 	}
 	t.Logf("ada joined %v after her login file was written", took)
+}
+
+// TestTheWatchShowsASignInWithinASecond runs the watch on synctest's clock,
+// which moves only while the plugin itself waits, so a slow machine adds
+// nothing to the time it measures.
+func TestTheWatchShowsASignInWithinASecond(t *testing.T) {
+	for what, before := range map[string]string{"a new login": "", "a rewritten login": "expired"} {
+		t.Run(what, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				path := filepath.Join(dir, "claude-ada@x.json")
+				if before != "" {
+					writeCredential(t, path, before)
+				}
+				p, proxy := newCredentialPlugin(t, "")
+				proxy.dir, proxy.late = dir, before == ""
+				if err := p.list(); err != nil {
+					t.Fatal(err)
+				}
+				p.refreshOne(testNow)
+				if st := p.Status(); len(st.Accounts) > 0 && !st.Accounts[0].SignedOut {
+					t.Fatalf("ada = %+v, want signed out before the sign-in", st.Accounts[0])
+				}
+				watcher := &fsnotify.Watcher{Events: make(chan fsnotify.Event), Errors: make(chan error)}
+				stop := make(chan struct{})
+				go p.watchLoop(watcher, stop)
+				defer close(stop)
+
+				writeCredential(t, path, "signed-in")
+				asked := time.Now()
+				watcher.Events <- fsnotify.Event{Name: path, Op: fsnotify.Write}
+				for {
+					if st := p.Status(); len(st.Accounts) == 1 && !st.Accounts[0].SignedOut && st.Accounts[0].Known {
+						break
+					}
+					if time.Since(asked) > time.Second {
+						t.Fatalf("the plugin still waits a second after the sign-in: %+v", p.Status().Accounts)
+					}
+					time.Sleep(time.Millisecond)
+				}
+				t.Logf("the plugin waited %v before the sign-in showed", time.Since(asked))
+			})
+		})
+	}
 }
 
 func TestARemovedCredentialDropsItsAccount(t *testing.T) {
@@ -1766,8 +1859,8 @@ func TestARewrittenLoginClearsItsAccountsBlocksBeforeTheBlocksChange(t *testing.
 		if st.BlocksChange <= before.BlocksChange || !slices.Equal(cleared, []string{"claude-ada@x.json"}) {
 			t.Fatalf("blocks change %d after %d with %v cleared, want ada's blocks cleared before the blocks change a session reads", st.BlocksChange, before.BlocksChange, cleared)
 		}
-	case <-time.After(time.Second):
-		t.Fatal("the rewrite woke no waiting status ask within a second")
+	case <-time.After(time.Minute):
+		t.Fatal("the rewrite woke no waiting status ask within a minute")
 	}
 }
 
@@ -1834,6 +1927,7 @@ func TestARequestRejectedWhileTheProxyRefreshesTheLoginNeverSignsItsAccountOut(t
 }
 
 func TestARequestRejectedWithALoginNothingRenewsSignsItsAccountOutAtTheNextTick(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCredential(t, filepath.Join(dir, "claude-ada@x.json"), "expired")
 	p, _ := newCredentialPlugin(t, dir)
@@ -1930,6 +2024,7 @@ func TestALoginTheProxyCantRenewForAnHourShowsWhenItRunsOutUntilANewLogin(t *tes
 }
 
 func TestALoginTheProxyCouldntRenewSignsOutWhenItRunsOut(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeLogin(t, filepath.Join(dir, "claude-ada@x.json"), checked.Add(-time.Minute), "refresh-1")
 	now, set := testClock()
@@ -1946,6 +2041,7 @@ func TestALoginTheProxyCouldntRenewSignsOutWhenItRunsOut(t *testing.T) {
 // devbox reaches Anthropic through failed every login's renewal for up to 3
 // hours, and each renewed once it was back.
 func TestARenewalThatCanStillSucceedWarnsOfNothing(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name         string
 		late         time.Duration
@@ -1987,6 +2083,7 @@ func TestARenewalThatCanStillSucceedWarnsOfNothing(t *testing.T) {
 }
 
 func TestAnAccountAnthropicRefusesShowsWhyAndThePickSkipsIt(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	send(t, p, "r1", "s1", "", "claude-opus-5-5", []string{"ada.json"}, weekly(0.1, 24*time.Hour), http.StatusOK)
 	send(t, p, "r2", "s2", "", "claude-opus-5-5", []string{"bob.json"}, weekly(0.5, 24*time.Hour), http.StatusOK)
@@ -2131,7 +2228,7 @@ func TestSigningTheCopyInGivesThePoolALoginOfItsOwnThatNoLongerFollows(t *testin
 	}
 
 	writeJSON(t, path, map[string]string{"type": "claude", "email": "ada@x", "access_token": "signed-in", "refresh_token": "the pool's own", "account_uuid": "account-a", "organization_uuid": "organization-a"})
-	statusUntil(t, p, func(st Status) bool { return !st.Accounts[0].SignedOut })
+	statusUntil(t, p, func(st Status) bool { return !st.Accounts[0].SignedOut && st.Accounts[0].Known })
 	signedIn, _ := os.ReadFile(path)
 	claudeCodeLoggedIn(t, home, "refreshed", "refresh-2", testNow.Add(8*time.Hour))
 	p.followClaudeLogin(testNow)
@@ -2202,6 +2299,7 @@ func newResettablePlugin(t *testing.T, anthropic *resettableAnthropic) *Plugin {
 }
 
 func TestASpentAccountIsReadEveryFiveMinutesSoAResetShowsAndClearsItsBlocks(t *testing.T) {
+	t.Parallel()
 	anthropic := &resettableAnthropic{used: 1}
 	p := newResettablePlugin(t, anthropic)
 	p.refreshOne(testNow)
@@ -2230,6 +2328,7 @@ func TestASpentAccountIsReadEveryFiveMinutesSoAResetShowsAndClearsItsBlocks(t *t
 }
 
 func TestResetSpendsTheResetAnthropicOffersAndShowsTheWeekBackAtZero(t *testing.T) {
+	t.Parallel()
 	anthropic := &resettableAnthropic{used: 1, offered: true}
 	p := newResettablePlugin(t, anthropic)
 	p.refreshOne(testNow)

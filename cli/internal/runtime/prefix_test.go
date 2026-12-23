@@ -27,6 +27,7 @@ const (
 )
 
 func TestAForkGoesToTheAccountThatCachedItsConversation(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	sendPrompt(t, p, "r0", "s0", otherTurn, []string{"roomy"}, weekly(0.1, 6*24*time.Hour))
 	sendPrompt(t, p, "r1", "parent", parentTurn, []string{"busy"}, weekly(0.7, 6*24*time.Hour))
@@ -37,6 +38,7 @@ func TestAForkGoesToTheAccountThatCachedItsConversation(t *testing.T) {
 }
 
 func TestAConversationThatSharesOnlyTheSystemPromptGoesWhereTheSharesSay(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	sendPrompt(t, p, "r0", "s0", otherTurn, []string{"roomy"}, weekly(0.1, 6*24*time.Hour))
 	sendPrompt(t, p, "r1", "parent", parentTurn, []string{"busy"}, weekly(0.7, 6*24*time.Hour))
@@ -62,6 +64,7 @@ func BenchmarkPrefixesOfALongConversation(b *testing.B) {
 }
 
 func TestAPromptIsTheSameWhereverClaudeCodeMarksItsCache(t *testing.T) {
+	t.Parallel()
 	marked, _ := prefixesOf([]byte(parentTurn))
 	moved, _ := prefixesOf([]byte(`{"system":[{"type":"text","text":"Claude Code"}],"messages":[{"role":"user","content":[{"type":"text","text":"read the plan"}]}]}`))
 	if len(marked) != 1 || len(moved) != 1 || marked[0] != moved[0] {

@@ -79,23 +79,31 @@ func pointedAt(t *testing.T, pool string) (home, data string) {
 	return home, data
 }
 
+// following has watched follow its pool until the test ends, and waits then for
+// it to stop, because it writes into the folder the test deletes.
+func following(t *testing.T, watched *watchedPool) context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); watched.follow(ctx) }()
+	t.Cleanup(func() { cancel(); <-stopped })
+	return ctx
+}
+
 func eventually(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if done() {
 			return
 		}
 	}
-	t.Fatalf("%s did not happen within 5 s", what)
+	t.Fatalf("%s did not happen within a minute", what)
 }
 
 func TestTheProgramFollowsThePoolAndKeepsItsStatusWithTheProxysBlocks(t *testing.T) {
 	pool := newFakePool(t)
 	home, data := pointedAt(t, pool.URL)
 	watched := newWatchedPool(data, home, "mac")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go watched.follow(ctx)
+	following(t, watched)
 	eventually(t, "the reading with turing's block", func() bool {
 		view := watched.snapshot()
 		return view.Reading != nil && len(view.Reading.Blocks["t1"]) == 1
@@ -118,9 +126,7 @@ func TestTheProgramReadsThePoolClaudeCodesSettingsNameWhateverSessionStartedIt(t
 	home, data := pointedAt(t, pool.URL)
 	t.Setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:1")
 	watched := newWatchedPool(data, home, "mac")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go watched.follow(ctx)
+	following(t, watched)
 	eventually(t, "the reading from the pool in Claude Code's settings", func() bool {
 		view := watched.snapshot()
 		return view.Reading != nil && view.Problem == nil
@@ -131,9 +137,7 @@ func TestTheProgramKeepsTheLastReadingAndNamesTheProblemWhileThePoolDoesNotAnswe
 	pool := newFakePool(t)
 	home, data := pointedAt(t, pool.URL)
 	watched := newWatchedPool(data, home, "")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go watched.follow(ctx)
+	following(t, watched)
 	eventually(t, "the first reading", func() bool { return watched.snapshot().Reading != nil })
 	pool.CloseClientConnections()
 	pool.Close()
@@ -147,9 +151,7 @@ func TestTheProgramActsOnAnAccountByItsNameAndNamesTheCause(t *testing.T) {
 	pool := newFakePool(t)
 	home, data := pointedAt(t, pool.URL)
 	watched := newWatchedPool(data, home, "")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go watched.follow(ctx)
+	ctx := following(t, watched)
 	eventually(t, "the first reading", func() bool { return watched.snapshot().Reading != nil })
 	if err := watched.act(ctx, "turing", "retry"); err != nil {
 		t.Fatal(err)
@@ -287,7 +289,7 @@ func TestTheProgramProvidesOneclaudePoolToCmodServeAndTellsItsListenersEachChang
 	}
 	serve.queue(map[string]any{"jsonrpc": "2.0", "id": 7, "method": "$/listen", "params": map[string]any{"id": "l1", "interface": "oneclaude/Pool", "event": "Change", "kind": "on", "matcher": map[string]any{"change": 1}}})
 	eventually(t, "the listen's answer", func() bool { return serve.postedWith("id", 7) != nil })
-	go watched.follow(ctx)
+	following(t, watched)
 	eventually(t, "the Change", func() bool { return serve.postedWith("method", "$/on") != nil })
 	if got := serve.postedWith("method", "$/on")["params"].(map[string]any); got["id"] != "l1" || mustJSON(got["payload"]) != `{"change":1}` {
 		t.Fatalf("told %v", got)

@@ -50,6 +50,13 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           npm install -g @cmodjs/cli
 
+      - name: Install CLIProxyAPI, which the tests run the plugin in
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/proxy.tar.gz" https://github.com/router-for-me/CLIProxyAPI/releases/download/v8.1.35/CLIProxyAPI_8.1.35_darwin_amd64.tar.gz
+          echo "199054591ebba64c36c910b19a25f22cb6cec65acd9fece32b135c345f95dd69  $RUNNER_TEMP/proxy.tar.gz" | shasum -a 256 -c
+          tar -xzf "$RUNNER_TEMP/proxy.tar.gz" -C "$RUNNER_TEMP" cli-proxy-api
+          mv "$RUNNER_TEMP/cli-proxy-api" "$HOME/.local/bin/cliproxyapi"
+
       - name: Check that the plugin and the mod share one version
         id: version
         run: |
@@ -58,11 +65,8 @@ jobs:
           [ "$plugin" = "$version" ] || { echo "cli/main.go is $plugin but .claude-plugin/plugin.json is $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Test the routing plugin and the oneclaude program
-        run: make -C cli test
-
-      - name: Check and test the mod
-        run: cmod check .
+      - name: Test the routing plugin and the oneclaude program, and check the mod
+        run: make -C cli -j2 check
 
       # A release branch holds the last version and the finished work picked onto it, so work
       # still being checked on main stays out of the version.

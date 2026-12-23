@@ -9,7 +9,7 @@
 // label of your own, so the home's launchctl refuses, and its cmod serve runs
 // in the tmux session serve instead.
 //
-// bun dev/session.ts <name> [mod folder] [--pool <url>]
+// bun dev/session.ts <name> [mod folder] [--pool <url>] [--home <folder>]
 //
 // The mod folder is this checkout unless given. The session works in
 // .target/dev/sessions/<name>, and writes its debug log beside it. Attach
@@ -18,6 +18,10 @@
 // The pool is the dev proxy, whose management key dev the session holds,
 // unless --pool names a pool on another machine. Then the session holds no
 // key, as an install whose key check failed leaves it.
+//
+// --home gives the session a home and a tmux server of its own in that folder,
+// apart from the dev sessions that share the one above. Its tmux socket is
+// <folder>/tmux.
 import { chmod, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -25,11 +29,12 @@ import { parseArgs } from 'node:util'
 import { readSteps, scriptsSha256, writeRecord } from '../node_modules/@cmodjs/core/records.js'
 
 const root = resolve(import.meta.dir, '..')
-const { values: { pool: remotePool }, positionals: [name, folder] } = parseArgs({ args: process.argv.slice(2), options: { pool: { type: 'string' } }, allowPositionals: true })
-if (name === undefined || !/^[\w-]+$/.test(name)) throw new Error('Usage: bun dev/session.ts <name> [mod folder] [--pool <url>], with a name of letters, digits, - and _')
+const { values: { pool: remotePool, home: ownHome }, positionals: [name, folder] } = parseArgs({ args: process.argv.slice(2), options: { pool: { type: 'string' }, home: { type: 'string' } }, allowPositionals: true })
+if (name === undefined || !/^[\w-]+$/.test(name)) throw new Error('Usage: bun dev/session.ts <name> [mod folder] [--pool <url>] [--home <folder>], with a name of letters, digits, - and _')
 const mod = resolve(folder ?? root)
-const home = join(root, '.target/dev/home')
-const project = join(root, '.target/dev/sessions', name)
+const home = ownHome === undefined ? join(root, '.target/dev/home') : resolve(ownHome)
+const project = join(ownHome === undefined ? join(root, '.target/dev') : home, 'sessions', name)
+const server = ownHome === undefined ? ['-L', 'oneclaude-dev'] : ['-S', join(home, 'tmux')]
 const store = join(home, '.local/share/cmod')
 
 const config = Bun.YAML.parse(await readFile(join(root, 'dev/config.yaml'), 'utf8')) as { server: { port: number } }
@@ -91,6 +96,6 @@ await write(state, JSON.stringify({ ...known, hasCompletedOnboarding: true, proj
 const log = `${project}.log`
 const environment = { HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), PATH: `${join(store, 'programs')}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin`, TERM: 'xterm-256color', LANG: 'en_US.UTF-8' }
 const quoted = (parts: readonly string[]): string => ['env', '-i', ...Object.entries(environment).map(([key, value]) => `${key}=${value}`), ...parts].map((part) => `'${part}'`).join(' ')
-if ((await Bun.$`tmux -L oneclaude-dev -f /dev/null has-session -t serve`.nothrow().quiet()).exitCode !== 0) await Bun.$`tmux -L oneclaude-dev -f /dev/null new-session -d -s serve ${quoted([join(store, 'programs/cmod'), 'serve'])}`
-await Bun.$`tmux -L oneclaude-dev -f /dev/null new-session -d -s ${name} -x 160 -y 45 -c ${project} ${quoted([claude, '--plugin-dir', cmodPlugin, '--plugin-dir', mod, '--debug-file', log])}`
+if ((await Bun.$`tmux ${server} -f /dev/null has-session -t serve`.nothrow().quiet()).exitCode !== 0) await Bun.$`tmux ${server} -f /dev/null new-session -d -s serve ${quoted([join(store, 'programs/cmod'), 'serve'])}`
+await Bun.$`tmux ${server} -f /dev/null new-session -d -s ${name} -x 160 -y 45 -c ${project} ${quoted([claude, '--plugin-dir', cmodPlugin, '--plugin-dir', mod, '--debug-file', log])}`
 console.log(`${name}: Claude Code on ${pool}, the mod from ${mod}, its debug log in ${log}`)

@@ -50,7 +50,14 @@ func main() {
 		_ = json.NewEncoder(w).Encode(headers)
 	})
 	log.Printf("fake anthropic on %s", *addr)
-	log.Fatal(http.ListenAndServe(*addr, nil))
+	log.Fatal(http.ListenAndServe(*addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect {
+			log.Printf("refused CONNECT %s", r.Host)
+			http.Error(w, "no request leaves the tests", http.StatusForbidden)
+			return
+		}
+		http.DefaultServeMux.ServeHTTP(w, r)
+	})))
 }
 
 func messages(w http.ResponseWriter, r *http.Request) {

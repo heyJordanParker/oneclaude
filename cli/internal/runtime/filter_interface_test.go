@@ -185,6 +185,7 @@ func memoryFilter() Filter {
 }
 
 func TestAnInterfaceFilterSendsClaudeTheSameRequestAsAUrlFilter(t *testing.T) {
+	t.Parallel()
 	answer := map[string]any{
 		"body":    json.RawMessage(`{"system":"é <&> 漢字","tools":[{"zeta":0.1,"alpha":1}]}`),
 		"headers": map[string]any{"x-oneclaude-cache-key": "memory-1", "anthropic-beta": "context-1m"},
@@ -219,6 +220,7 @@ func mustEncode(value any) string {
 }
 
 func TestAFiltersProgramOnThePoolsComputerIsCalledWithNoAskOfTheOthers(t *testing.T) {
+	t.Parallel()
 	cmod := newFakeCmod(t, program{device: poolDevice, answer: answering(map[string]any{})}, program{device: otherDevice, answer: answering(map[string]any{})})
 	p := cmod.pluginIn(t)
 	addFilters(t, p, "s1", memoryFilter())
@@ -233,6 +235,7 @@ func TestAFiltersProgramOnThePoolsComputerIsCalledWithNoAskOfTheOthers(t *testin
 }
 
 func TestAFiltersProgramOnAnotherDeviceIsCalledThere(t *testing.T) {
+	t.Parallel()
 	cmod := newFakeCmod(t, program{device: otherDevice, answer: answering(map[string]any{"body": map[string]string{"via": "other"}})})
 	p := cmod.pluginIn(t)
 	addFilters(t, p, "s1", memoryFilter())
@@ -242,6 +245,7 @@ func TestAFiltersProgramOnAnotherDeviceIsCalledThere(t *testing.T) {
 }
 
 func TestAnInterfaceFilterNoOneProgramAnswersRefusesAndNamesWhy(t *testing.T) {
+	t.Parallel()
 	refusal := func(p *Plugin) string {
 		addFilters(t, p, "s1", memoryFilter())
 		in := intercept(t, p, `{}`)
@@ -263,6 +267,7 @@ func TestAnInterfaceFilterNoOneProgramAnswersRefusesAndNamesWhy(t *testing.T) {
 }
 
 func TestAnInterfaceFilterThatHangsFailsOpenOrRefusesAsSet(t *testing.T) {
+	t.Parallel()
 	cmod := newFakeCmod(t, program{device: poolDevice, answer: answering(nil)})
 	p := cmod.pluginIn(t)
 	hanging := memoryFilter()
@@ -285,12 +290,13 @@ func TestAnInterfaceFilterThatHangsFailsOpenOrRefusesAsSet(t *testing.T) {
 	if passed.Terminate || passed.Body != nil {
 		t.Errorf("got %+v, want the request unchanged", passed)
 	}
-	p.host.drain(3 * time.Second / 2)
-	cmod.with(func() {
-		if cmod.cancelled != 2 {
-			t.Errorf("cancelled %d calls, want both", cmod.cancelled)
-		}
-	})
+	cancelled := 0
+	for deadline := time.Now().Add(time.Minute); cancelled != 2 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		cmod.with(func() { cancelled = cmod.cancelled })
+	}
+	if cancelled != 2 {
+		t.Errorf("cancelled %d calls, want both", cancelled)
+	}
 }
 
 func (c *fakeCmod) toldOnce(t *testing.T) served {
@@ -298,13 +304,14 @@ func (c *fakeCmod) toldOnce(t *testing.T) served {
 	select {
 	case call := <-c.told:
 		return call
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the filter never heard the response")
 		return served{}
 	}
 }
 
 func TestAnInterfaceFilterHearsAStreamedResponseOnceWholeAfterItEnds(t *testing.T) {
+	t.Parallel()
 	cmod := newFakeCmod(t, program{device: poolDevice, answer: answering(map[string]any{})})
 	p := cmod.pluginIn(t)
 	renaming, _ := filterServer(t, func(m filterMessage) any {
@@ -334,6 +341,7 @@ func TestAnInterfaceFilterHearsAStreamedResponseOnceWholeAfterItEnds(t *testing.
 }
 
 func TestAnInterfaceFilterHearsAWholeResponseAndNeverChangesIt(t *testing.T) {
+	t.Parallel()
 	cmod := newFakeCmod(t, program{device: poolDevice, answer: func(method string, _ []json.RawMessage) any {
 		if method == "response" {
 			return map[string]any{"body": map[string]string{"changed": "yes"}}
@@ -353,6 +361,7 @@ func TestAnInterfaceFilterHearsAWholeResponseAndNeverChangesIt(t *testing.T) {
 }
 
 func TestAFilterIsCalledAgainWhereItsProgramMovedAndAfterCmodRestarts(t *testing.T) {
+	t.Parallel()
 	cmod := newFakeCmod(t, program{device: poolDevice, answer: answering(map[string]any{"body": map[string]string{"via": "pool"}})})
 	p := cmod.pluginIn(t)
 	addFilters(t, p, "s1", memoryFilter())
@@ -373,6 +382,7 @@ func TestAFilterIsCalledAgainWhereItsProgramMovedAndAfterCmodRestarts(t *testing
 }
 
 func TestASessionRecordRefusesAFilterThatNamesBothOrNeitherPlace(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	for want, filter := range map[string]Filter{
 		"needs a url or an interface, and not both": {Name: "memory"},

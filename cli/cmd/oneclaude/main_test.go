@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
 	"gopkg.in/yaml.v3"
 )
 
@@ -298,6 +299,7 @@ const claudeCredentials = `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-access"
 // the login read follows CLAUDE_CONFIG_DIR, and finds the keychain item by
 // the user's name.
 func TestMain(m *testing.M) {
+	hashCost = bcrypt.MinCost
 	os.Unsetenv("CLAUDE_CONFIG_DIR")
 	os.Setenv("USER", "oneclaude-test")
 	os.Exit(m.Run())
