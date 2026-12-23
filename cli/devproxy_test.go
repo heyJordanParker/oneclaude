@@ -129,7 +129,8 @@ func startDevServers() error {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	return fmt.Errorf("the dev proxy did not start within a minute")
+	said, _ := os.ReadFile(log.Name())
+	return fmt.Errorf("the dev proxy did not start within a minute, and said:\n%s", said[max(0, len(said)-4000):])
 }
 
 func devSend(t *testing.T, session, agent, model, prompt string) *http.Response {

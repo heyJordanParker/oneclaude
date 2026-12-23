@@ -353,9 +353,9 @@ export async function heldPool(start: { readonly filters?: readonly object[]; re
 }
 
 // comes waits until check passes, because a call can reach the mod after
-// settle ends, and fails as check does when it never passes.
+// settle ends, and fails as check does when it has not passed in a minute.
 export async function comes(check: () => unknown): Promise<void> {
-  for (let turn = 0; turn < 200; turn++) {
+  for (const end = Date.now() + 60_000; Date.now() < end;) {
     try {
       await check()
       return
