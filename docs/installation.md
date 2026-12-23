@@ -110,7 +110,7 @@ Once the proxy answers with oneclaude's status, the mod sets `env.ANTHROPIC_BASE
 
 ## Add your other accounts
 
-Run `/accounts` and press **Add account**. The proxy's control panel opens at its OAuth login page. The first time, it asks for its password, the management key, `oneclaude` unless you set your own: tick Remember password. Log in to each Claude subscription you have. On a machine that uses a pool on another machine, the login sends your browser to an address on `localhost` that doesn't load: copy that whole address into the panel's Callback URL field and submit it. A Codex account logged in there shows its weekly usage in the Accounts tab too.
+Run `/accounts` and press **Add account**. The proxy's control panel opens at its OAuth login page. It is already signed in. Log in to each Claude subscription you have. On a machine that uses a pool on another machine, the login sends your browser to an address on `localhost` that doesn't load: copy that whole address into the panel's Callback URL field and submit it. A Codex account logged in there shows its weekly usage in the Accounts tab too.
 
 ## Update
 
