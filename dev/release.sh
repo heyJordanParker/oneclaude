@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Releases the version of the release-<version> branch checked out here, and lists it on main, where
-# Claude Code reads the newest version. CI and a release from a Mac both run it, and a second run
-# finishes what the first one left.
+# Claude Code reads the newest version. It runs on a Mac, because the plugin for the Mac needs Apple's
+# compiler, and a second run finishes what the first one left.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 

@@ -10,9 +10,6 @@ HOST     := $(shell $(GO) env GOOS)-$(subst amd64,x64,$(shell $(GO) env GOARCH))
 # CMOD_MACHINES to every machine the mod runs on.
 MACHINES ?= $(or $(CMOD_MACHINES),$(HOST))
 
-# TESTFLAGS are more flags for go test, such as -run or -skip.
-TESTFLAGS ?=
-
 export CGO_ENABLED := 1
 export MACOSX_DEPLOYMENT_TARGET := 13.0
 
@@ -55,7 +52,7 @@ $(EMBEDDED): build
 	cp $(call lib,$(HOST)) $@
 
 test: $(EMBEDDED)
-	$(GO) test -race $(TESTFLAGS) ./...
+	$(GO) test -race ./...
 
 # check runs every test and check of the repository. make -j2 runs its halves at once.
 check: test mod-check
