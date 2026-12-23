@@ -39,7 +39,7 @@ Envoy's external processing filter, as `src/Precedent.md` says. Envoy calls that
 
 ```diff
 -- `timeoutSeconds` is how long oneclaude waits for each answer: 2 by default, up to 120.
-+- `timeoutSeconds` is how long oneclaude waits for each answer: 2 by default, up to 120. With an `interface`, it includes the time your program or cmod is down, such as during a restart. When either stops before your program answered a request, oneclaude calls `request` again, so your program can get one request twice, with the same `id`.
++- `timeoutSeconds` is how long oneclaude waits for each answer: 2 by default, up to 120. With an `interface`, it includes the time your program or cmod is down, such as during a restart. When either stops before your program answered a request, oneclaude calls `request` again, so your program can get one request twice, with the same `id`. Once your program is down for `timeoutSeconds`, the next requests don't wait for it until it answers again.
 ```
 
 `response` is still called once at most. It now also waits for a program that is down when the response ends.
@@ -63,19 +63,21 @@ none
 3. The work needs one fact, whether a program provides the interface now. cmod serve holds it, and oneclaude asks for it.
 4. Today's Architecture supports that. The loop is in `Call`, the one place an interface is called from.
 5. `Call` waits and asks again. `CallOnce` waits, and never sends a call twice. The filter's code picks one by whether it sends a request or a response.
+6. `Caller` keeps since when each interface's program is down. A call gives up once that is as long as its own limit, so an outage costs one wait. The first answer clears it.
 
 While no program answers, `Call` looks again every 250 ms until the filter's time ends. A second program that provides the same interface is a mistake in the setup and not a restart, so it still fails at once.
 
-**What it costs:** a request during a restart waits for the restart, a few seconds. When totalrecall's program stays down, each request of a session with recall waits 120 seconds and then goes on, where today it goes on at once. That is the time totalrecall chose, and totalrecall can lower it.
+**What it costs:** a request during a restart waits for the restart, a few seconds. When totalrecall's program stays down, the first requests wait 120 seconds, and every later one goes on at once, as today. totalrecall was down for 45 minutes once in 8 days, and a wait at each step would have made a turn of 30 steps an hour longer.
 
 **Rejected:**
 
 - cmod's `$/provider`, which answers once a program provides an interface. It does not cover a restart of cmod serve itself, so the loop would stay beside it.
+- A wait at each request, which revision 1 had. totalrecall can lower its limit, but each step would still wait for it.
 - A filter with a `url` waiting too. Nobody hit it.
 
 ## Verification
 
-1. `go test ./internal/runtime -run 'Restarts|StoppedOn|StaysDown|NotToldTwice'` in `cli`: the first three fail on 0.15.1, and the last fails when a response is sent with `Call`.
+1. `go test ./internal/runtime -run 'Restarts|StoppedOn|StaysDown|NotToldTwice|WaitOnce'` in `cli`: the first three fail on 0.15.1, the fourth fails when a response is sent with `Call`, and the last fails on revision 1.
 2. The four real restarts of the table above, on the built code.
 3. `make -C cli -j2 check` passes.
 4. On devbox after the release: over the next restart of either program, the log holds no failed totalrecall filter, and totalrecall's count of whole conversations near a restart drops to 0.
@@ -84,7 +86,9 @@ While no program answers, `Call` looks again every 250 ms until the filter's tim
 
 - A request sent while the filter's program or cmod serve restarts reaches Claude with the filter's change, once the program is back within `timeoutSeconds`: checks 1 and 2.
 - A request sent while the program stays down goes on unchanged after that time, when the filter has `failOpen`: checks 1 and 2.
+- The next requests go on at once until the program answers again: check 1.
 
 ## Revisions
 
 1. The first.
+2. An outage costs one wait, and not one at each request, as totalrecall asked in #th_dqfsw3gvo4k2.

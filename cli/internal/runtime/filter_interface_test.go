@@ -458,6 +458,38 @@ func TestARequestGoesOnUnchangedWhenItsFiltersProgramStaysDown(t *testing.T) {
 	}
 }
 
+func TestRequestsWaitOnceForAFiltersProgramThatStaysDown(t *testing.T) {
+	t.Parallel()
+	view := program{device: poolDevice, answer: answering(map[string]any{"body": map[string]string{"messages": "the view"}})}
+	cmod := newFakeCmod(t)
+	p := cmod.pluginIn(t)
+	addFilters(t, p, "s1", patientFilter(1))
+	looked := func() int { return cmod.count(func() int { return len(cmod.listed) }) }
+	intercept(t, p, `{}`)
+	first := looked()
+	if in := intercept(t, p, `{}`); in.Terminate || in.Body != nil {
+		t.Errorf("got %+v, want the request unchanged", in)
+	}
+	if second := looked() - first; second >= first {
+		t.Errorf("the second request looked for the program %d times, and the first %d, want no second wait", second, first)
+	}
+
+	cmod.with(func() { cmod.programs[poolDevice] = view })
+	if in := intercept(t, p, `{}`); string(in.Body) != `{"messages":"the view"}` {
+		t.Fatalf("once the program was back, Claude got %q, want the filter's change", in.Body)
+	}
+
+	addFilters(t, p, "s1", patientFilter(120))
+	cmod.with(func() { delete(cmod.programs, poolDevice) })
+	before := looked()
+	in := interceptWhile(t, p, func() bool { return looked() >= before+2 }, func() {
+		cmod.with(func() { cmod.programs[poolDevice] = view })
+	})
+	if string(in.Body) != `{"messages":"the view"}` {
+		t.Fatalf("at the next restart, Claude got %q, want the filter's change", in.Body)
+	}
+}
+
 func TestAResponseItsFiltersProgramStoppedOnIsNotToldTwice(t *testing.T) {
 	t.Parallel()
 	cmod := newFakeCmod(t, program{device: poolDevice, answer: func(method string, _ []json.RawMessage) any {
