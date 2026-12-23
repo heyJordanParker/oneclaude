@@ -62,6 +62,21 @@ func filterServer(t *testing.T, answer func(filterMessage) any) (*httptest.Serve
 	return server, got
 }
 
+// hangingServer is a filter that answers its first posts, answered of them, and
+// never the ones after, and the count of posts it got.
+func hangingServer(t *testing.T, answered int32) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var calls atomic.Int32
+	ended := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		if calls.Add(1) > answered {
+			<-ended
+		}
+	}))
+	t.Cleanup(func() { close(ended); server.Close() })
+	return server, &calls
+}
+
 func interceptSession(t *testing.T, p *Plugin, sessionID, body string) RequestInterceptResponse {
 	t.Helper()
 	headers := agentHeaders(sessionID, "")
@@ -79,6 +94,7 @@ func intercept(t *testing.T, p *Plugin, body string) RequestInterceptResponse {
 }
 
 func TestFiltersRunInOrderOnTheSessionThatAddedThem(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	first, firstPosts := filterServer(t, func(filterMessage) any {
 		return map[string]any{"body": map[string]string{"system": "first"}}
@@ -111,6 +127,7 @@ func TestFiltersRunInOrderOnTheSessionThatAddedThem(t *testing.T) {
 }
 
 func TestAFilterThatAnswersNothingLeavesTheRequestAsItWas(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	server, _ := filterServer(t, func(filterMessage) any { return nil })
 	addFilters(t, p, "s1", Filter{Name: "quiet", URL: server.URL})
@@ -121,6 +138,7 @@ func TestAFilterThatAnswersNothingLeavesTheRequestAsItWas(t *testing.T) {
 }
 
 func TestAFilterSetsAndRemovesHeadersButNeverTheCredentials(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	first, _ := filterServer(t, func(filterMessage) any {
 		return map[string]any{"headers": map[string]any{"anthropic-beta": "context-1m", "x-trace": "on", "authorization": "Bearer stolen"}}
@@ -154,6 +172,7 @@ func cacheKeyFilter(t *testing.T, p *Plugin, sessions ...string) {
 }
 
 func TestACacheKeyPlacesANewConversationOnTheAccountThatHoldsIt(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	cacheKeyFilter(t, p, "s1", "s2")
 	send(t, p, "r0", "s0", "", "claude-opus-5-5", []string{"roomy"}, weekly(0.1, 6*24*time.Hour), 200)
@@ -173,6 +192,7 @@ func TestACacheKeyPlacesANewConversationOnTheAccountThatHoldsIt(t *testing.T) {
 }
 
 func TestACacheKeyThatArrivesAfterTheFirstRequestStaysWithItsSession(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	send(t, p, "r0", "s0", "", "claude-opus-5-5", []string{"roomy"}, weekly(0.1, 6*24*time.Hour), 200)
 	send(t, p, "r1", "parent", "", "claude-opus-5-5", []string{"busy"}, weekly(0.7, 6*24*time.Hour), 200)
@@ -185,6 +205,7 @@ func TestACacheKeyThatArrivesAfterTheFirstRequestStaysWithItsSession(t *testing.
 }
 
 func TestEveryConversationThatSharesACacheKeyCountsAsItsOwnAgent(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	var sessions []string
 	for i := 0; i < 8; i++ {
@@ -205,10 +226,8 @@ func TestEveryConversationThatSharesACacheKeyCountsAsItsOwnAgent(t *testing.T) {
 }
 
 func TestAFailingFilterRefusesUnlessItFailsOpen(t *testing.T) {
-	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(1500 * time.Millisecond)
-	}))
-	t.Cleanup(slow.Close)
+	t.Parallel()
+	slow, _ := hangingServer(t, 0)
 
 	open := newTestPlugin(t, enabled)
 	addFilters(t, open, "s1", Filter{Name: "memory", URL: slow.URL, TimeoutSeconds: 1, FailOpen: true})
@@ -231,6 +250,7 @@ func TestAFailingFilterRefusesUnlessItFailsOpen(t *testing.T) {
 }
 
 func TestAFilterOnAUnixSocketRewritesTheRequest(t *testing.T) {
+	t.Parallel()
 	socket := filepath.Join(os.TempDir(), "oneclaude-filter-test.sock")
 	_ = os.Remove(socket)
 	listener, err := net.Listen("unix", socket)
@@ -251,6 +271,7 @@ func TestAFilterOnAUnixSocketRewritesTheRequest(t *testing.T) {
 }
 
 func TestAFilterAnswersARequestItselfBackThroughTheFiltersBeforeIt(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	earlier, earlierPosts := filterServer(t, func(m filterMessage) any {
 		if m.Response == nil {
@@ -292,6 +313,7 @@ func chunk(t *testing.T, p *Plugin, requestID, event string) StreamChunkIntercep
 }
 
 func TestResponsesRunThroughTheFiltersInReverse(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	var order []string
 	var mu sync.Mutex
@@ -336,6 +358,7 @@ func TestResponsesRunThroughTheFiltersInReverse(t *testing.T) {
 }
 
 func TestAFilterRewritesAWholeResponse(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	server, posts := filterServer(t, func(m filterMessage) any {
 		if m.Response == nil {
@@ -360,6 +383,7 @@ func TestAFilterRewritesAWholeResponse(t *testing.T) {
 }
 
 func TestAFilterThatFailsMidStreamEndsItWithAnError(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	var failing atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -382,44 +406,49 @@ func TestAFilterThatFailsMidStreamEndsItWithAnError(t *testing.T) {
 }
 
 func TestAFilterThatFailsOpenAndHangsCostsOneWaitPerResponse(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
-	var calls atomic.Int32
-	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) > 1 {
-			time.Sleep(1500 * time.Millisecond)
-		}
-	}))
-	t.Cleanup(slow.Close)
+	slow, calls := hangingServer(t, 1)
 	addFilters(t, p, "s1", Filter{Name: "memory", URL: slow.URL, Responses: true, TimeoutSeconds: 1, FailOpen: true})
 	intercept(t, p, `{"a":1}`)
 
-	started := time.Now()
 	for range 5 {
 		if out := chunk(t, p, "r1", "event: ping\ndata: {\"type\":\"ping\"}\n\n"); out.Body != nil || out.DropChunk {
 			t.Fatalf("a filter that failed open changed the response: %+v", out)
 		}
 	}
-	if took := time.Since(started); took > 1800*time.Millisecond || calls.Load() != 2 {
-		t.Fatalf("5 events took %s and %d posts, want one wait", took, calls.Load())
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("a request and 5 events made %d posts, want the request's and one more, which hung", got)
 	}
 }
 
 func TestAnObservingFilterSeesTrafficInOrderWithoutAWait(t *testing.T) {
 	p := newTestPlugin(t, enabled)
+	release := make(chan struct{})
 	server, posts := filterServer(t, func(filterMessage) any {
-		time.Sleep(200 * time.Millisecond)
+		<-release
 		return map[string]any{"body": map[string]string{"ignored": "yes"}}
 	})
-	addFilters(t, p, "s1", Filter{Name: "inspect", URL: server.URL, Responses: true, ObservabilityMode: true})
+	addFilters(t, p, "s1", Filter{Name: "inspect", URL: server.URL, Responses: true, ObservabilityMode: true, TimeoutSeconds: 120})
 
-	started := time.Now()
-	in := intercept(t, p, `{"a":1}`)
-	first := chunk(t, p, "r1", "event: ping\ndata: {\"type\":\"ping\"}\n\n")
-	last := chunk(t, p, "r1", "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
-	if time.Since(started) > 150*time.Millisecond || in.Body != nil || first.Body != nil || last.Body != nil {
-		t.Fatal("an observing filter made the traffic wait or changed it")
+	passed := make(chan bool, 1)
+	go func() {
+		in := intercept(t, p, `{"a":1}`)
+		first := chunk(t, p, "r1", "event: ping\ndata: {\"type\":\"ping\"}\n\n")
+		last := chunk(t, p, "r1", "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+		passed <- in.Body == nil && first.Body == nil && last.Body == nil
+	}()
+	select {
+	case unchanged := <-passed:
+		close(release)
+		if !unchanged {
+			t.Fatal("an observing filter changed the traffic")
+		}
+	case <-time.After(time.Minute):
+		close(release)
+		t.Fatal("the traffic waited for an observing filter that had not answered")
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for len(posts.all()) < 3 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -430,26 +459,23 @@ func TestAnObservingFilterSeesTrafficInOrderWithoutAWait(t *testing.T) {
 }
 
 func TestAnObservingFilterThatHangsIsSkippedForTheRestOfTheResponse(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
-	var calls atomic.Int32
-	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		time.Sleep(1500 * time.Millisecond)
-	}))
-	t.Cleanup(slow.Close)
+	slow, calls := hangingServer(t, 0)
 	addFilters(t, p, "s1", Filter{Name: "inspect", URL: slow.URL, Responses: true, TimeoutSeconds: 1, ObservabilityMode: true})
 	intercept(t, p, `{"a":1}`)
 	for range 5 {
 		chunk(t, p, "r1", "event: ping\ndata: {\"type\":\"ping\"}\n\n")
 	}
 
-	time.Sleep(2500 * time.Millisecond)
+	p.host.drain(time.Minute)
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("the hung observer got %d posts, want 1 and the rest skipped", got)
 	}
 }
 
 func TestARequestWithoutResponseFiltersSkipsTheStream(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	if out := chunk(t, p, "r1", "event: ping\ndata: {\"type\":\"ping\"}\n\n"); out.Body != nil || out.DropChunk {
 		t.Fatalf("an unfiltered response changed: %+v", out)
@@ -457,6 +483,7 @@ func TestARequestWithoutResponseFiltersSkipsTheStream(t *testing.T) {
 }
 
 func TestASessionRecordRefusesAFilterOffThePoolsMachine(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	resp := sendRecord(t, p, sessionRecord{Session: "s1", Filters: []Filter{{Name: "memory", URL: "http://198.51.100.12:7777/"}}})
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(resp.Body), "the url of the memory filter must be an address on the machine the pool runs on") {
@@ -471,6 +498,7 @@ func TestASessionRecordRefusesAFilterOffThePoolsMachine(t *testing.T) {
 }
 
 func TestASessionRecordKeepsTheAgentsOfItsEarlierOnes(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	sendRecord(t, p, sessionRecord{Session: "s1", Project: "/Users/turing/dotfiles", Agents: map[string]string{"a7": "code-reviewer"}})
 	sendRecord(t, p, sessionRecord{Session: "s1", Project: "/Users/turing/dotfiles", Agents: map[string]string{"b2": "tester"}})
@@ -480,6 +508,7 @@ func TestASessionRecordKeepsTheAgentsOfItsEarlierOnes(t *testing.T) {
 }
 
 func TestAFilterThatRedirectsIsNeverFollowed(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	elsewhere, posts := filterServer(t, func(filterMessage) any { return map[string]any{"body": map[string]int{"b": 2}} })
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -512,6 +541,7 @@ func TestRecordsSurviveAReloadAndThoseOfLongEndedSessionsGo(t *testing.T) {
 }
 
 func TestEachLoggedRequestNamesItsSessionAndTheCacheKeyItsFilterGave(t *testing.T) {
+	t.Parallel()
 	p := newTestPlugin(t, enabled)
 	cacheKeyFilter(t, p, "branch")
 	send(t, p, "r1", "plain", "", "claude-opus-5-5", []string{"roomy"}, weekly(0.1, 6*24*time.Hour), 200)

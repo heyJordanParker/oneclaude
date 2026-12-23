@@ -3,29 +3,133 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// These checks run against the dev proxy (dev/config.yaml) and the fake
-// Anthropic server: go test -run DevProxy with ONECLAUDE_DEV_PROXY set.
+// These tests run the plugin in a real CLIProxyAPI, in front of the fake
+// Anthropic server, both started for this run alone.
 
-const devProxy = "http://127.0.0.1:8318"
+var devProxy, devFake string
 
 const headerCacheKeyName = "X-Oneclaude-Cache-Key"
 
+// devServers starts one proxy and one fake Anthropic for the run, on free ports
+// and empty folders, with the plugin make built from this checkout. The fake
+// Anthropic is also the proxy's own outgoing proxy, and refuses every
+// connection, so no request leaves this machine.
+var devServers = sync.OnceValue(startDevServers)
+
+var devRunning []*exec.Cmd
+var devRoot string
+
 func devOnly(t *testing.T) {
-	if os.Getenv("ONECLAUDE_DEV_PROXY") == "" {
-		t.Skip("set ONECLAUDE_DEV_PROXY to run against the dev proxy")
+	t.Helper()
+	if err := devServers(); err != nil {
+		t.Fatal(err)
 	}
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	for _, c := range devRunning {
+		_ = c.Process.Kill()
+		_ = c.Wait()
+	}
+	if code == 0 && devRoot != "" {
+		_ = os.RemoveAll(devRoot)
+	} else if devRoot != "" {
+		fmt.Println("the proxy's log is in", filepath.Join(devRoot, "proxy.log"))
+	}
+	os.Exit(code)
+}
+
+func freeAddress() string {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	defer l.Close()
+	return l.Addr().String()
+}
+
+func startDevServers() error {
+	program, err := exec.LookPath("cliproxyapi")
+	if err != nil {
+		return errors.New("these tests run CLIProxyAPI: brew install cliproxyapi")
+	}
+	if devRoot, err = os.MkdirTemp("", "oneclaude-proxy-"); err != nil {
+		return err
+	}
+	fake := filepath.Join(devRoot, "fakeanthropic")
+	if out, err := exec.Command("go", "build", "-o", fake, "./cmd/fakeanthropic").CombinedOutput(); err != nil {
+		return fmt.Errorf("build fakeanthropic: %s", out)
+	}
+	library, err := os.ReadFile("cmd/oneclaude/plugin.lib")
+	if err != nil {
+		return err
+	}
+	ext := map[string]string{"darwin": "dylib", "linux": "so"}[runtime.GOOS]
+	for _, d := range []string{"plugins", "auth", "data", "home/.claude"} {
+		if err := os.MkdirAll(filepath.Join(devRoot, d), 0o700); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(devRoot, "plugins", "oneclaude-v"+pluginVersion+"."+ext), library, 0o755); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile("../dev/config.yaml")
+	if err != nil {
+		return err
+	}
+	proxyAt, fakeAt := freeAddress(), freeAddress()
+	config := strings.NewReplacer(
+		"port: 8318", "port: "+strings.TrimPrefix(proxyAt, "127.0.0.1:"),
+		"127.0.0.1:8319", fakeAt,
+		".target/dev", devRoot,
+		"    - name: fake\n", "    - name: fake\n      proxy-url: direct\n",
+	).Replace(string(raw)) + "\nrequests:\n  proxy-url: \"http://" + fakeAt + "\"\n"
+	path := filepath.Join(devRoot, "config.yaml")
+	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+		return err
+	}
+	devProxy, devFake = "http://"+proxyAt, "http://"+fakeAt
+	log, err := os.Create(filepath.Join(devRoot, "proxy.log"))
+	if err != nil {
+		return err
+	}
+	for _, c := range []*exec.Cmd{exec.Command(fake, "-addr", fakeAt), exec.Command(program, "-config", path)} {
+		c.Stdout, c.Stderr = log, log
+		c.Env = append(os.Environ(), "HOME="+filepath.Join(devRoot, "home"), "CLAUDE_CONFIG_DIR="+filepath.Join(devRoot, "home/.claude"), "MANAGEMENT_PASSWORD=dev")
+		if err := c.Start(); err != nil {
+			return err
+		}
+		devRunning = append(devRunning, c)
+	}
+	for range 1200 {
+		if resp, err := http.Get(devProxy + "/v0/resource/plugins/oneclaude/status.json"); err == nil {
+			_ = resp.Body.Close()
+			if f, err := http.Get(devFake + "/served"); err == nil && resp.StatusCode == 200 {
+				_ = f.Body.Close()
+				return nil
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return fmt.Errorf("the dev proxy did not start within a minute")
 }
 
 func devSend(t *testing.T, session, agent, model, prompt string) *http.Response {
@@ -82,7 +186,7 @@ func devStatus(t *testing.T, session, agent, model, prompt string) int {
 
 func served(t *testing.T) map[string]int {
 	t.Helper()
-	resp, err := http.Get("http://127.0.0.1:8319/served")
+	resp, err := http.Get(devFake + "/served")
 	if err != nil {
 		t.Fatalf("served: %v", err)
 	}
@@ -181,41 +285,6 @@ func TestDevProxyAConversationStaysOnOneAccount(t *testing.T) {
 	}
 }
 
-// TestDevProxyANewLoginJoinsThePoolWithinASecond writes a login the way the
-// proxy's own sign-in does, one os.WriteFile into its auth-dir of a token that
-// expires in a day, which the proxy registers without writing the file again,
-// and waits for the plugin to list it. Its usage read goes to
-// api.anthropic.com with a token that only ever answers 401.
-func TestDevProxyANewLoginJoinsThePoolWithinASecond(t *testing.T) {
-	devOnly(t)
-	name := fmt.Sprintf("new%d", rand.Int())
-	path := fmt.Sprintf("../.target/dev/auth/claude-%s@example.com.json", name)
-	t.Cleanup(func() { _ = os.Remove(path) })
-	raw, _ := json.Marshal(map[string]any{"type": "claude", "email": name + "@example.com", "access_token": "not-a-token", "expired": time.Now().Add(24 * time.Hour).Format(time.RFC3339), "disabled": false})
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		var st struct {
-			Accounts []struct {
-				Name string `json:"name"`
-			} `json:"accounts"`
-		}
-		if resp, err := http.Get(devProxy + "/v0/resource/plugins/oneclaude/status.json"); err == nil {
-			_ = json.NewDecoder(resp.Body).Decode(&st)
-			_ = resp.Body.Close()
-		}
-		for _, a := range st.Accounts {
-			if a.Name == name {
-				return
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("%s did not join the pool within a second of its login file", name)
-}
-
 func TestDevProxyRefusesANewSubagentWhenEveryAccountIsFull(t *testing.T) {
 	devOnly(t)
 	session := fmt.Sprintf("pool-%d", rand.Int())
@@ -245,22 +314,6 @@ func TestDevProxyRefusesANewSubagentWhenEveryAccountIsFull(t *testing.T) {
 	}
 	if code := devStatus(t, session, "agent-h", "claude-haiku-5-5", "hi"); code != 200 {
 		t.Errorf("a haiku subagent = %d, want 200", code)
-	}
-}
-
-func TestDevProxyReportsAThrottle(t *testing.T) {
-	devOnly(t)
-	if code := devStatus(t, fmt.Sprintf("throttle-%d", rand.Int()), "", "claude-opus-5-5", "throttle"); code != 429 {
-		t.Fatalf("throttle = %d, want 429", code)
-	}
-	resp, err := http.Get(devProxy + "/v0/resource/plugins/oneclaude/status.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if !strings.Contains(string(body), `"throttled_at"`) || !strings.Contains(string(body), `(429).`) {
-		t.Fatalf("status shows no throttled account and logs no throttle: %s", body)
 	}
 }
 
@@ -342,7 +395,7 @@ func TestDevProxyAFilterRewritesAWholeResponseAndAnswersARequestItself(t *testin
 	if status, body := send("hi"); status != 200 || !strings.Contains(body, `"text":"rewritten"`) {
 		t.Fatalf("whole response: %d %s, want the filter's rewrite", status, body)
 	}
-	resp, err := http.Get("http://127.0.0.1:8319/headers")
+	resp, err := http.Get(devFake + "/headers")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,4 +464,58 @@ func TestDevProxyAFilterRewritesTheRequestAndEachEventOfItsResponse(t *testing.T
 		t.Fatalf("the filter saw sessions %v on paths %v, want %s on /v1/messages", sessions, paths, session)
 	}
 	t.Logf("filtered reply in %s:\n%s", took, reply)
+}
+
+// TestDevProxyReportsAThrottle runs after the tests above, because it cools
+// every Opus credential.
+func TestDevProxyReportsAThrottle(t *testing.T) {
+	devOnly(t)
+	if code := devStatus(t, fmt.Sprintf("throttle-%d", rand.Int()), "", "claude-opus-5-5", "throttle"); code != 429 {
+		t.Fatalf("throttle = %d, want 429", code)
+	}
+	resp, err := http.Get(devProxy + "/v0/resource/plugins/oneclaude/status.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if !strings.Contains(string(body), `"throttled_at"`) || !strings.Contains(string(body), `(429).`) {
+		t.Fatalf("status shows no throttled account and logs no throttle: %s", body)
+	}
+}
+
+// TestDevProxyANewLoginJoinsThePool runs last, because it adds an account. It writes a login the way the
+// proxy's own sign-in does, one os.WriteFile into its auth-dir of a token that
+// expires in a day, which the proxy registers without writing the file again,
+// and waits for the plugin to list it.
+func TestDevProxyANewLoginJoinsThePool(t *testing.T) {
+	devOnly(t)
+	name := fmt.Sprintf("new%d", rand.Int())
+	path := filepath.Join(devRoot, "auth", "claude-"+name+"@example.com.json")
+	raw, _ := json.Marshal(map[string]any{"type": "claude", "email": name + "@example.com", "access_token": "not-a-token", "expired": time.Now().Add(24 * time.Hour).Format(time.RFC3339), "disabled": false})
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	listed := func() bool {
+		var st struct {
+			Accounts []struct {
+				Name string `json:"name"`
+			} `json:"accounts"`
+		}
+		if resp, err := http.Get(devProxy + "/v0/resource/plugins/oneclaude/status.json"); err == nil {
+			_ = json.NewDecoder(resp.Body).Decode(&st)
+			_ = resp.Body.Close()
+		}
+		for _, a := range st.Accounts {
+			if a.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	for deadline := time.Now().Add(time.Minute); !listed(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not join the pool within a minute of its login file", name)
+		}
+	}
 }

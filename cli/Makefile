@@ -25,7 +25,7 @@ goarch = $(subst x64,amd64,$(word 2,$(subst -, ,$(1))))
 ext    = $(if $(filter darwin,$(call goos,$(1))),dylib,so)
 lib    = $(DIST)/$(1)/$(NAME)-v$(VERSION).$(call ext,$(1))
 
-.PHONY: build dist test vet clean FORCE
+.PHONY: build dist test check mod-check vet clean FORCE
 
 # build writes the routing plugin for this machine, the library the proxy loads.
 build: $(call lib,$(HOST))
@@ -53,6 +53,12 @@ $(EMBEDDED): build
 
 test: $(EMBEDDED)
 	$(GO) test -race ./...
+
+# check runs every test and check of the repository. make -j2 runs its halves at once.
+check: test mod-check
+
+mod-check:
+	cd .. && cmod check .
 
 vet: $(EMBEDDED)
 	$(GO) vet ./...

@@ -42,19 +42,20 @@ cmod link .
 
 ## Run the gate
 
-Every change passes both, from the repository root:
+Every change passes one command, from the repository root. It needs `cliproxyapi` on your `PATH`, which `brew install cliproxyapi` installs:
 
 ```bash
-make -C cli test
-cmod check .
+make -C cli -j2 check
 ```
 
-- `make -C cli test` builds the routing plugin, copies it into `cli/cmd/oneclaude/` where the program embeds it, and runs every Go test with the race detector. A bare `go test ./...` fails until that copy exists.
+It runs these two at once:
+
+- `make -C cli test` builds the routing plugin, copies it into `cli/cmd/oneclaude/` where the program embeds it, and runs every Go test with the race detector. The routing tests start a CLIProxyAPI and a stand-in for Anthropic of their own, on free ports and in a temporary folder, and no request leaves your computer. A bare `go test ./...` fails until that copy exists.
 - `cmod check .` checks the mod's layout, steps, and imports, validates it with Claude Code, type-checks and lints it, and runs `bun test`. It has Claude Code write `.claude-plugin/types/`, which git ignores, when it is missing.
 
 ## Test against a dev proxy
 
-The dev proxy is a second CLIProxyAPI on port 8318, which talks to a stand-in for Anthropic on port 8319, so routing tests never spend a real account. Run each command from the repository root, in its own terminal:
+The dev proxy is a second CLIProxyAPI on port 8318, which talks to a stand-in for Anthropic on port 8319, so a session you watch never spends a real account. Run each command from the repository root, in its own terminal:
 
 ```bash
 make -C cli build
@@ -64,14 +65,7 @@ go run -C cli ./cmd/fakeanthropic
 MANAGEMENT_PASSWORD=dev CLAUDE_CONFIG_DIR=.target/dev/home/.claude "$(brew --prefix)/opt/cliproxyapi/bin/cliproxyapi" -config dev/config.yaml
 ```
 
-Then run the routing tests against it:
-
-```bash
-cd cli
-ONECLAUDE_DEV_PROXY=1 go test -run DevProxy -v .
-```
-
-`dev/config.yaml` names its folders relative to the repository root, so the proxy runs from there. `CLAUDE_CONFIG_DIR` points the plugin at the dev home's Claude Code, so it never reads your transcripts or your Claude login. It keeps its logins in `.target/dev/auth`, and downloads its control panel into `dev/static/`, which git ignores. The subagent test needs 5 minutes after an earlier run, while that run's agents still count as active.
+`dev/config.yaml` names its folders relative to the repository root, so the proxy runs from there. `CLAUDE_CONFIG_DIR` points the plugin at the dev home's Claude Code, so it never reads your transcripts or your Claude login. It keeps its logins in `.target/dev/auth`, and downloads its control panel into `dev/static/`, which git ignores.
 
 To watch the mod against the dev proxy, start a Claude Code session with `bun dev/session.ts <name>`, and attach with `tmux -L oneclaude-dev attach -t <name>`. Every such session shares a home of its own in `.target/dev/home`, with no Claude login and a cmod store that holds oneclaude's install record, so cmod runs no install step, which would copy your Claude login into the dev proxy. Never start a test session with your own home or cmod store.
 
@@ -79,7 +73,7 @@ To watch the mod against a pool on another machine, such as a dev proxy in a Lin
 
 ## Change the mod
 
-`node_modules/@cmodjs/core/docs/` holds the cmod documentation for the installed version. Every change to what the mod shows gets a test in `tests/mod.test.ts`, which draws the mod in cmod's test kit at 80 columns.
+`node_modules/@cmodjs/core/docs/` holds the cmod documentation for the installed version. Every change to what the mod shows gets a test in `tests/`, in the file of the part it changes, which draws the mod in cmod's test kit at 80 columns.
 
 A tmux text capture drops the Nerd Font glyphs at each end of a bar, so check a bar's ends on screen, never in a capture.
 
