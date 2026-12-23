@@ -1807,6 +1807,9 @@ func TestTheWatchShowsASignInWithinASecond(t *testing.T) {
 				watcher := &fsnotify.Watcher{Events: make(chan fsnotify.Event), Errors: make(chan error)}
 				stop := make(chan struct{})
 				go p.watchLoop(watcher, stop)
+				// The watch still saves the sign-in once the status shows it, so the
+				// folders stay until it is done.
+				defer synctest.Wait()
 				defer close(stop)
 
 				writeCredential(t, path, "signed-in")
