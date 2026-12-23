@@ -49,6 +49,7 @@ type Caller struct {
 	last      int
 	waiting   map[string]chan Message
 	providers map[string]provider
+	downSince map[string]time.Time
 }
 
 // provider names one program that provides an interface, as $/providers lists
@@ -65,7 +66,7 @@ type provider struct {
 // NewCaller calls through the cmod serve of store. spawn runs its poll.
 func NewCaller(store string, spawn func(func())) *Caller {
 	ctx, stop := context.WithCancel(context.Background())
-	return &Caller{store: store, spawn: spawn, ctx: ctx, stop: stop, waiting: map[string]chan Message{}, providers: map[string]provider{}}
+	return &Caller{store: store, spawn: spawn, ctx: ctx, stop: stop, waiting: map[string]chan Message{}, providers: map[string]provider{}, downSince: map[string]time.Time{}}
 }
 
 // Close ends the connection and every call that still waits.
@@ -76,7 +77,8 @@ func (c *Caller) Close() {
 // Call answers what the interface's method answers args. While no program
 // provides the interface, as while it or cmod serve restarts, Call waits for
 // one until ctx ends, as a gRPC call that waits for ready does. A program that
-// stops before it answers is called again, so it can get one call twice.
+// stops before it answers is called again, so it can get one call twice. Once a
+// program is down for as long as ctx allows, Call fails at once until it answers.
 func (c *Caller) Call(ctx context.Context, name, method string, args ...any) (json.RawMessage, error) {
 	return c.call(ctx, true, name, method, args)
 }
@@ -88,8 +90,11 @@ func (c *Caller) CallOnce(ctx context.Context, name, method string, args ...any)
 }
 
 func (c *Caller) call(ctx context.Context, repeats bool, name, method string, args []any) (json.RawMessage, error) {
+	looked := time.Now()
+	deadline, _ := ctx.Deadline()
+	limit := deadline.Sub(looked)
 	var away error
-	for {
+	for ; ; looked = time.Now() {
 		to, err := c.providerOf(ctx, name)
 		if ctx.Err() != nil && away != nil {
 			return nil, away
@@ -98,6 +103,9 @@ func (c *Caller) call(ctx context.Context, repeats bool, name, method string, ar
 			var result json.RawMessage
 			result, err = c.request(ctx, "$/call", map[string]any{"interface": name, "method": method, "args": args, "mod": to.Mod, "program": to.Program, "device": to.Device})
 			if !isAway(err) && !(repeats && isLost(err)) {
+				if ctx.Err() == nil {
+					c.answered(name)
+				}
 				return result, err
 			}
 			c.mu.Lock()
@@ -107,6 +115,12 @@ func (c *Caller) call(ctx context.Context, repeats bool, name, method string, ar
 			return nil, err
 		}
 		away = err
+		if isLost(err) {
+			looked = time.Now()
+		}
+		if c.downFor(name, looked) >= limit {
+			return nil, away
+		}
 		select {
 		case <-ctx.Done():
 			return nil, away
@@ -115,6 +129,25 @@ func (c *Caller) call(ctx context.Context, repeats bool, name, method string, ar
 		case <-time.After(lookAgain):
 		}
 	}
+}
+
+// downFor is how long calls have found the interface's program down, from the
+// first that did. looked is when this call found it down.
+func (c *Caller) downFor(name string, looked time.Time) time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	since, ok := c.downSince[name]
+	if !ok {
+		since = looked
+		c.downSince[name] = since
+	}
+	return time.Since(since)
+}
+
+func (c *Caller) answered(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.downSince, name)
 }
 
 // isAway is a call no program got, because none that answers it runs now.
