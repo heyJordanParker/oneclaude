@@ -20,5 +20,6 @@
   ],
   "dependencies": {
     "@cmodjs/core": "20.21.9"
-  }
+  },
+  "version": "0.15.2"
 }

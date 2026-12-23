@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.15.2]
+
+### Fixed
+- A session keeps its recall, or any other mod's filter that names a cmod interface, while the filter's program or cmod restarts. A request waits for the program for up to the filter's `timeoutSeconds`, and once the program is down for that long, the next ones don't wait until it answers again. Before, it went to Claude at once without the filter, which could send the whole conversation again.
+
 ## [0.15.1]
 
 ### Fixed
