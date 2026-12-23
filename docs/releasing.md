@@ -14,8 +14,8 @@ A push to `main` never releases, and no commit there raises the version. `dev/re
    ```
 
 2. Pick the commits of each finished change from `main`, oldest first, with `git cherry-pick -x <commit>`. A fix that builds on unfinished work does not apply or fails its tests, and waits for that work. Pick each finished change to `.github/` too, because GitHub runs the branch's own workflow, and `dev/release.sh` with it.
-3. Raise `version` in `.claude-plugin/plugin.json` and `pluginVersion` in `cli/main.go` to the same number, and add a `## [<version>]` section to `CHANGELOG.md` with what changed for the people who use oneclaude. CI fails when the two numbers differ, and `cmod publish` refuses a version without a section.
-4. Run `make -C cli -j2 check`, then commit those three files alone.
+3. Raise `version` in `package.json` and `.claude-plugin/plugin.json`, and `pluginVersion` in `cli/main.go`, to the same number, and add a `## [<version>]` section to `CHANGELOG.md` with what changed for the people who use oneclaude. CI fails when the numbers differ, and `cmod publish` refuses a version without a section.
+4. Run `make -C cli -j2 check`, then commit those four files alone.
 5. Push with `git push origin HEAD`, and remove the folder with `git worktree remove ../oneclaude-release` once CI has released. Leave the branch on GitHub until then: GitHub lets CI tag and release only a commit whose workflows a branch still holds.
 
 CI runs the tests that need a CLIProxyAPI on Linux, then `make -C cli -j2 check` without them on a Mac, then `dev/release.sh`, which:
