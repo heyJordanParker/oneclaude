@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,8 +13,20 @@ import (
 )
 
 // notProvided is cmod serve's code for a program that does not run, or a
-// device it does not reach.
-const notProvided = -32097
+// device it does not reach. closed is its code for a program that stopped
+// before it answered.
+const (
+	notProvided = -32097
+	closed      = -32099
+)
+
+// lookAgain is how long a call waits before it looks for its program again.
+const lookAgain = 250 * time.Millisecond
+
+var (
+	errAway = errors.New("no program answers this now")
+	errLost = errors.New("the program stopped before it answered")
+)
 
 // A Problem is why no program answered a call, in words for the log.
 type Problem string
@@ -60,27 +73,60 @@ func (c *Caller) Close() {
 	c.stop()
 }
 
-// Call answers what the interface's method answers args. A program that is
-// gone, or a connection cmod serve closed, took nothing, so Call looks for
-// the program again and sends the call once more.
+// Call answers what the interface's method answers args. While no program
+// provides the interface, as while it or cmod serve restarts, Call waits for
+// one until ctx ends, as a gRPC call that waits for ready does. A program that
+// stops before it answers is called again, so it can get one call twice.
 func (c *Caller) Call(ctx context.Context, name, method string, args ...any) (json.RawMessage, error) {
-	result, err := c.callOnce(ctx, name, method, args)
-	var refused *Error
-	if errors.Is(err, ErrNotConnected) || (errors.As(err, &refused) && refused.Code == notProvided) {
-		c.mu.Lock()
-		delete(c.providers, name)
-		c.mu.Unlock()
-		result, err = c.callOnce(ctx, name, method, args)
-	}
-	return result, err
+	return c.call(ctx, true, name, method, args)
 }
 
-func (c *Caller) callOnce(ctx context.Context, name, method string, args []any) (json.RawMessage, error) {
-	to, err := c.providerOf(ctx, name)
-	if err != nil {
-		return nil, err
+// CallOnce is Call for a method a program must not get twice: it fails when
+// the program stops before it answers.
+func (c *Caller) CallOnce(ctx context.Context, name, method string, args ...any) (json.RawMessage, error) {
+	return c.call(ctx, false, name, method, args)
+}
+
+func (c *Caller) call(ctx context.Context, repeats bool, name, method string, args []any) (json.RawMessage, error) {
+	var away error
+	for {
+		to, err := c.providerOf(ctx, name)
+		if ctx.Err() != nil && away != nil {
+			return nil, away
+		}
+		if err == nil {
+			var result json.RawMessage
+			result, err = c.request(ctx, "$/call", map[string]any{"interface": name, "method": method, "args": args, "mod": to.Mod, "program": to.Program, "device": to.Device})
+			if !isAway(err) && !(repeats && isLost(err)) {
+				return result, err
+			}
+			c.mu.Lock()
+			delete(c.providers, name)
+			c.mu.Unlock()
+		} else if !isAway(err) && !isLost(err) {
+			return nil, err
+		}
+		away = err
+		select {
+		case <-ctx.Done():
+			return nil, away
+		case <-c.ctx.Done():
+			return nil, away
+		case <-time.After(lookAgain):
+		}
 	}
-	return c.request(ctx, "$/call", map[string]any{"interface": name, "method": method, "args": args, "mod": to.Mod, "program": to.Program, "device": to.Device})
+}
+
+// isAway is a call no program got, because none that answers it runs now.
+func isAway(err error) bool {
+	var refused *Error
+	return errors.Is(err, errAway) || errors.Is(err, ErrNotConnected) || (errors.As(err, &refused) && refused.Code == notProvided)
+}
+
+// isLost is a call whose program, or cmod serve, stopped before the answer.
+func isLost(err error) bool {
+	var refused *Error
+	return errors.Is(err, errLost) || (errors.As(err, &refused) && refused.Code == closed)
 }
 
 func (c *Caller) providerOf(ctx context.Context, name string) (provider, error) {
@@ -98,7 +144,7 @@ func (c *Caller) providerOf(ctx context.Context, name string) (provider, error) 
 	case err != nil:
 		return provider{}, err
 	case len(found) == 0:
-		return provider{}, Problem("no program on the devices cmod reaches provides " + name)
+		return provider{}, fmt.Errorf("%w: %w", errAway, Problem("no program on the devices cmod reaches provides "+name))
 	case len(found) > 1:
 		var names []string
 		for _, each := range found {
@@ -142,15 +188,22 @@ func (c *Caller) request(ctx context.Context, method string, params any) (json.R
 		c.mu.Unlock()
 	}()
 	if err := wire.Post(ctx, map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id), "method": method, "params": params}); err != nil {
-		if errors.Is(err, ErrNotConnected) {
+		var unsent *url.Error
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case errors.Is(err, ErrNotConnected):
 			c.lose(wire)
+		case errors.As(err, &unsent):
+			c.lose(wire)
+			return nil, fmt.Errorf("%w: %w", errLost, err)
 		}
 		return nil, err
 	}
 	select {
 	case message, ok := <-answer:
 		if !ok {
-			return nil, Problem("cmod serve stopped before it answered")
+			return nil, fmt.Errorf("%w: %w", errLost, Problem("cmod serve stopped before it answered"))
 		}
 		if message.Error != nil {
 			return nil, message.Error
@@ -181,7 +234,7 @@ func (c *Caller) connected(ctx context.Context) (*Wire, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, Problem("cmod serve does not run on the computer the pool runs on")
+		return nil, fmt.Errorf("%w: %w", errAway, Problem("cmod serve does not run on the computer the pool runs on"))
 	}
 	c.mu.Lock()
 	c.wire = wire

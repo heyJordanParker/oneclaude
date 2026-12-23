@@ -170,7 +170,11 @@ func (p *Plugin) ask(f Filter, method string, message filterMessage, out any) er
 	if isSet(f.Metadata) {
 		args = append(args, f.Metadata)
 	}
-	answer, err := caller.Call(ctx, f.Interface, method, args...)
+	call := caller.Call
+	if message.Response != nil {
+		call = caller.CallOnce
+	}
+	answer, err := call(ctx, f.Interface, method, args...)
 	if err != nil || out == nil || !isSet(answer) {
 		return err
 	}

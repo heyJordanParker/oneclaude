@@ -247,7 +247,9 @@ func TestAFiltersProgramOnAnotherDeviceIsCalledThere(t *testing.T) {
 func TestAnInterfaceFilterNoOneProgramAnswersRefusesAndNamesWhy(t *testing.T) {
 	t.Parallel()
 	refusal := func(p *Plugin) string {
-		addFilters(t, p, "s1", memoryFilter())
+		brief := memoryFilter()
+		brief.TimeoutSeconds = 1
+		addFilters(t, p, "s1", brief)
 		in := intercept(t, p, `{}`)
 		if !in.Terminate || in.StatusCode != http.StatusServiceUnavailable {
 			t.Fatalf("got %+v, want a refusal", in)
@@ -378,6 +380,102 @@ func TestAFilterIsCalledAgainWhereItsProgramMovedAndAfterCmodRestarts(t *testing
 	cmod.with(func() { cmod.connection++ })
 	if in := intercept(t, p, `{}`); string(in.Body) != `{"via":"other"}` {
 		t.Fatalf("after cmod serve restarted: %+v", in)
+	}
+}
+
+// patientFilter is totalrecall's: it waits for its program, and sends the
+// request on when the program stays away.
+func patientFilter(seconds int) Filter {
+	f := memoryFilter()
+	f.TimeoutSeconds, f.FailOpen = seconds, true
+	return f
+}
+
+// interceptWhile sends a request, and restarts its filter's program once the
+// request reached what reached tells.
+func interceptWhile(t *testing.T, p *Plugin, reached func() bool, restart func()) RequestInterceptResponse {
+	t.Helper()
+	done := make(chan RequestInterceptResponse, 1)
+	go func() { done <- intercept(t, p, `{"messages":["all of them"]}`) }()
+	for deadline := time.Now().Add(time.Minute); !reached() && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+	}
+	restart()
+	return <-done
+}
+
+func (c *fakeCmod) count(of func() int) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return of()
+}
+
+func TestARequestSentWhileItsFiltersProgramRestartsWaitsForIt(t *testing.T) {
+	t.Parallel()
+	view := program{device: poolDevice, answer: answering(map[string]any{"body": map[string]string{"messages": "the view"}})}
+	cmod := newFakeCmod(t)
+	p := cmod.pluginIn(t)
+	addFilters(t, p, "s1", patientFilter(120))
+	in := interceptWhile(t, p, func() bool { return cmod.count(func() int { return len(cmod.listed) }) >= 2 }, func() {
+		cmod.with(func() { cmod.programs[poolDevice] = view })
+	})
+	if string(in.Body) != `{"messages":"the view"}` {
+		t.Fatalf("Claude got %q, want the filter's change", in.Body)
+	}
+}
+
+func TestARequestItsFiltersProgramStoppedOnIsAskedAgain(t *testing.T) {
+	t.Parallel()
+	view := program{device: poolDevice, answer: answering(map[string]any{"body": map[string]string{"messages": "the view"}})}
+	for name, stop := range map[string]func(*fakeCmod){
+		"the program": func(c *fakeCmod) {
+			c.outbox <- map[string]any{"jsonrpc": "2.0", "id": 2, "error": map[string]any{"code": -32099, "message": "The connection closed"}}
+		},
+		"cmod serve": func(c *fakeCmod) { c.connection++; c.outbox <- "gone" },
+	} {
+		cmod := newFakeCmod(t, program{device: poolDevice, answer: answering(nil)})
+		p := cmod.pluginIn(t)
+		addFilters(t, p, "s1", patientFilter(120))
+		in := interceptWhile(t, p, func() bool { return cmod.count(func() int { return len(cmod.calls) }) == 1 }, func() {
+			cmod.with(func() { cmod.programs[poolDevice] = view; stop(cmod) })
+		})
+		if string(in.Body) != `{"messages":"the view"}` {
+			t.Errorf("after %s stopped, Claude got %q, want the filter's change", name, in.Body)
+		}
+	}
+}
+
+func TestARequestGoesOnUnchangedWhenItsFiltersProgramStaysDown(t *testing.T) {
+	t.Parallel()
+	p := newFakeCmod(t).pluginIn(t)
+	addFilters(t, p, "s1", patientFilter(1))
+	start := time.Now()
+	in := intercept(t, p, `{}`)
+	if in.Terminate || in.Body != nil {
+		t.Errorf("got %+v, want the request unchanged", in)
+	}
+	if waited := time.Since(start); waited < time.Second {
+		t.Errorf("waited %s, want the filter's 1 second", waited)
+	}
+}
+
+func TestAResponseItsFiltersProgramStoppedOnIsNotToldTwice(t *testing.T) {
+	t.Parallel()
+	cmod := newFakeCmod(t, program{device: poolDevice, answer: func(method string, _ []json.RawMessage) any {
+		if method == "response" {
+			return nil
+		}
+		return map[string]any{}
+	}})
+	p := cmod.pluginIn(t)
+	addFilters(t, p, "s1", patientFilter(120))
+	intercept(t, p, `{}`)
+	call[ResponseInterceptResponse](t, p, MethodResponseInterceptAfter, ResponseInterceptRequest{RequestID: "r1", Body: []byte(`{"type":"message"}`)})
+	cmod.toldOnce(t)
+	cmod.outbox <- map[string]any{"jsonrpc": "2.0", "id": 3, "error": map[string]any{"code": -32099, "message": "The connection closed"}}
+	select {
+	case <-cmod.told:
+		t.Fatal("the filter heard the response twice")
+	case <-time.After(time.Second):
 	}
 }
 
