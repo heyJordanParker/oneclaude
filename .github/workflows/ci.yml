@@ -11,7 +11,33 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
 
 jobs:
+  proxy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+
+      - name: Install CLIProxyAPI, which the tests run the plugin in
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/proxy.tar.gz" https://github.com/router-for-me/CLIProxyAPI/releases/download/v8.1.35/CLIProxyAPI_8.1.35_linux_amd64.tar.gz
+          echo "9dfbfa57a837fbb444a4ade0ac8a654329456fd04bd3c93800aa67b480f9dbaf  $RUNNER_TEMP/proxy.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/proxy"
+          tar -xzf "$RUNNER_TEMP/proxy.tar.gz" -C "$RUNNER_TEMP/proxy" cli-proxy-api
+          mv "$RUNNER_TEMP/proxy/cli-proxy-api" "$RUNNER_TEMP/proxy/cliproxyapi"
+          echo "$RUNNER_TEMP/proxy" >> "$GITHUB_PATH"
+
+      - name: Test the routing plugin in the proxy
+        run: |
+          make -C cli cmd/oneclaude/plugin.lib cc_linux-x64=gcc
+          go -C cli test -race -v -run DevProxy .
+
   check:
+    needs: proxy
     runs-on: macos-26-intel
     timeout-minutes: 20
     env:
@@ -45,17 +71,18 @@ jobs:
           echo "ZIG_LOCAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
 
       - name: Install Claude Code and cmod, which check and publish the mod
+        shell: bash
         run: |
-          curl -fsSL https://claude.ai/install.sh | bash
+          curl -fsSL --retry 5 --retry-all-errors https://claude.ai/install.sh | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           npm install -g @cmodjs/cli
 
       - name: Install CLIProxyAPI, which the tests run the plugin in
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/proxy.tar.gz" https://github.com/router-for-me/CLIProxyAPI/releases/download/v8.1.35/CLIProxyAPI_8.1.35_darwin_amd64.tar.gz
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/proxy.tar.gz" https://github.com/router-for-me/CLIProxyAPI/releases/download/v8.1.35/CLIProxyAPI_8.1.35_darwin_amd64.tar.gz
           echo "199054591ebba64c36c910b19a25f22cb6cec65acd9fece32b135c345f95dd69  $RUNNER_TEMP/proxy.tar.gz" | shasum -a 256 -c
           tar -xzf "$RUNNER_TEMP/proxy.tar.gz" -C "$RUNNER_TEMP" cli-proxy-api
-          mv "$RUNNER_TEMP/cli-proxy-api" "$HOME/.local/bin/cliproxyapi"
+          mkdir -p "$HOME/.local/bin" && mv "$RUNNER_TEMP/cli-proxy-api" "$HOME/.local/bin/cliproxyapi"
 
       - name: Check that the plugin and the mod share one version
         id: version
