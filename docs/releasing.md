@@ -18,7 +18,7 @@ A push to `main` never releases, and no commit there raises the version. `dev/re
 4. Run `make -C cli -j2 check`, then commit those three files alone.
 5. Push with `git push origin HEAD`, and remove the folder with `git worktree remove ../oneclaude-release` once CI has released. Leave the branch on GitHub until then: GitHub lets CI tag and release only a commit whose workflows a branch still holds.
 
-CI runs `make -C cli -j2 check`, then `dev/release.sh`, which:
+CI runs the tests that need a CLIProxyAPI on Linux, then `make -C cli -j2 check` without them on a Mac, then `dev/release.sh`, which:
 
 1. stops unless the branch is `release-<version>` for the version in `plugin.json`;
 2. skips the publish when the tag `oneclaude--v<version>` exists, which `cmod publish` pushes once the release has its files;

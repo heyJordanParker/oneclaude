@@ -105,7 +105,7 @@ none
 - **No request leaves the Mac.** The run's config names the fake Anthropic as the proxy's own outgoing proxy, `requests.proxy-url`, and it refuses every connection it is asked to open. The two fake accounts go to it directly. In a run, it refused `api.anthropic.com` for the login test, and 6 other hosts CLIProxyAPI reads at its start. The login test needs only that the account is listed, so it passes on the refusal.
 - **The throttle test and then the login test run last,** because one cools every Opus credential and the other adds an account.
 - **`ONECLAUDE_DEV_PROXY` goes.** A machine with no `cliproxyapi` fails these tests and names the command that installs it. It never skips them.
-- **CI installs CLIProxyAPI** from its release for Intel Macs, checked against the release's digest.
+- **CI runs them in a job of its own, on Linux,** with CLIProxyAPI from its release, checked against the release's digest. The Mac job starts after it passes and runs every other test. GitHub's Mac has an Intel processor, where the proxy crashes as it loads the plugin: both are Go programs, and Go keeps its current goroutine in one fixed slot per thread there ([golang/go#38692](https://github.com/golang/go/issues/38692)).
 
 **The dev session test keeps to itself:**
 
@@ -158,4 +158,4 @@ Rejected:
 
 1. The first.
 2. Every part's time is named, and a trial timed the whole suite. The dev session test and the proxy tests touch nothing shared. Seven tests that fail on right code are covered.
-3. The build. The second a sign-in takes keeps a test.
+3. The build. The second a sign-in takes keeps a test. CI runs the proxy tests on Linux, because the proxy crashes on GitHub's Intel Mac.
