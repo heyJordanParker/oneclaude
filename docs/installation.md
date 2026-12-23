@@ -4,7 +4,7 @@ oneclaude is a [cmod](https://github.com/heyJordanParker/cmod) mod: a Claude Cod
 
 ## Requirements
 
-- macOS 13 or later, or Linux with systemd, on arm64 or x64. oneclaude ships a build for each: `oneclaude-darwin-arm64`, `oneclaude-darwin-x64`, `oneclaude-linux-arm64`, and `oneclaude-linux-x64`.
+- macOS 13 or later on Apple silicon, or Linux with systemd on arm64 or x64. oneclaude ships a build for each: `oneclaude-darwin-arm64`, `oneclaude-linux-arm64`, and `oneclaude-linux-x64`.
 - [Claude Code](https://code.claude.com).
 - One or more Claude Pro or Max subscriptions.
 - [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8 or later listening on `127.0.0.1:8317`, its default port, or on another machine that Claude Code's `ANTHROPIC_BASE_URL` names ([A proxy on another machine](#a-proxy-on-another-machine)). With no CLIProxyAPI, the install step installs it: with [Homebrew](https://brew.sh) on macOS, and from CLIProxyAPI's own release on Linux.

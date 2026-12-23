@@ -44,7 +44,7 @@ oneclaude has two parts:
 
 You need:
 
-- macOS 13 or later, or Linux with systemd, on arm64 or x64
+- macOS 13 or later on Apple silicon, or Linux with systemd on arm64 or x64
 - [Claude Code](https://code.claude.com)
 - one or more Claude Pro or Max subscriptions
 - on macOS, [Homebrew](https://brew.sh), unless CLIProxyAPI is already running

@@ -5,15 +5,18 @@ on:
     branches: [main, 'land/**', 'release-*']
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
 
 jobs:
-  proxy:
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
@@ -31,46 +34,11 @@ jobs:
           mv "$RUNNER_TEMP/proxy/cli-proxy-api" "$RUNNER_TEMP/proxy/cliproxyapi"
           echo "$RUNNER_TEMP/proxy" >> "$GITHUB_PATH"
 
-      - name: Test the routing plugin in the proxy
-        run: |
-          make -C cli cmd/oneclaude/plugin.lib cc_linux-x64=gcc
-          go -C cli test -race -v -run DevProxy .
-
-  check:
-    needs: proxy
-    runs-on: macos-26-intel
-    timeout-minutes: 20
-    env:
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: cli/go.mod
-          cache-dependency-path: cli/go.sum
-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.2.21
 
-      # Homebrew has no built zig for an Intel Mac, and compiles LLVM for it instead.
-      - name: Install zig, which builds the routing plugin for Linux
-        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: 0.16.0
-          use-cache: false
-
-      # The action keeps zig's cache in the checkout, where cmod refuses it as prebuilt binaries.
-      - name: Keep zig's cache out of the mod
-        run: |
-          echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
-          echo "ZIG_LOCAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
-
-      - name: Install Claude Code and cmod, which check and publish the mod
+      - name: Install Claude Code and cmod, which check the mod
         shell: bash
         run: |
           curl -fsSL --retry 5 --retry-all-errors https://claude.ai/install.sh | bash
@@ -78,23 +46,10 @@ jobs:
           npm install -g @cmodjs/cli
 
       - name: Check that the plugin and the mod share one version
-        id: version
         run: |
           version=$(node -p "require('./.claude-plugin/plugin.json').version")
           plugin=$(sed -n 's/^[[:space:]]*pluginVersion[[:space:]]*= "\(.*\)"/\1/p' cli/main.go)
           [ "$plugin" = "$version" ] || { echo "cli/main.go is $plugin but .claude-plugin/plugin.json is $version"; exit 1; }
-          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      # The proxy job runs the DevProxy tests. On an Intel Mac, a Go program that loads a Go
-      # library crashes, https://github.com/golang/go/issues/38692, so CLIProxyAPI can't load the plugin.
       - name: Test the routing plugin and the oneclaude program, and check the mod
-        run: make -C cli -j2 check TESTFLAGS='-skip DevProxy'
-
-      # A release branch holds the last version and the finished work picked onto it, so work
-      # still being checked on main stays out of the version.
-      - name: Release the version of a release branch, and list it on main
-        if: github.ref_name == format('release-{0}', steps.version.outputs.version)
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          dev/release.sh
+        run: make -C cli -j2 check cc_linux-x64=gcc
