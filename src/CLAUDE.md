@@ -4,4 +4,5 @@ The mod shows a person their pool in every Claude Code session, and lets other m
 
 @Module.md
 @Capabilities.md
+@UX.md
 @Precedent.md
