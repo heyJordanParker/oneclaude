@@ -60,7 +60,7 @@ type plugin struct {
 	version string
 }
 
-const usage = `oneclaude routes every Claude account you have as one pool, through CLIProxyAPI.
+const usage = `oneclaude uses every Claude account you have together, through CLIProxyAPI.
 cmod runs this program when it installs and removes the oneclaude mod.
 
 Usage:
@@ -124,11 +124,11 @@ func run(built plugin, configPath, data string, remove bool) error {
 			if remove {
 				return nil
 			}
-			fmt.Printf("Claude Code uses the pool at %s, so oneclaude sets up no proxy here.\n", pool)
+			fmt.Printf("Claude Code uses the proxy at %s, so oneclaude sets up no proxy here.\n", pool)
 			if err := keepKey(data, func(key string) bool { return takesKey(pool, key) }); err != nil {
 				return err
 			}
-			progress(steps, "oneclaude uses the pool at "+pool)
+			progress(steps, "oneclaude uses the proxy at "+pool)
 			return nil
 		}
 		found, at, err := findConfig()

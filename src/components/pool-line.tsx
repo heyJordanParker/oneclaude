@@ -73,7 +73,7 @@ export function lineOf(reading: Reading | null, problem: Problem | null, shown: 
 }
 
 export function PoolLine({ line, isOpen, onToggle, onTrouble }: { readonly line: Line; readonly isOpen: boolean; readonly onToggle: () => unknown; readonly onTrouble: (key: string) => unknown }): JSX.Element {
-  if (line.kind === 'waiting') return line.problem === null ? <Text dimColor>oneclaude: reading the pool</Text> : <Text color="warning">{`oneclaude: ${PROBLEMS[line.problem]}`}</Text>
+  if (line.kind === 'waiting') return line.problem === null ? <Text dimColor>oneclaude: reading accounts</Text> : <Text color="warning">{`oneclaude: ${PROBLEMS[line.problem]}`}</Text>
   return (
     <Box gap={2}>
       <Box flexShrink={0}>{poolBar(line.bar)}</Box>

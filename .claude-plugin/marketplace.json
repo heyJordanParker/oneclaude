@@ -3,11 +3,11 @@
   "owner": {
     "name": "heyJordanParker"
   },
-  "description": "Every Claude subscription you have, as one pool: routing, usage, pace and agents under the prompt",
+  "description": "Every Claude subscription you have, used together: routing, usage, pace and agents under the prompt",
   "plugins": [
     {
       "name": "oneclaude",
-      "description": "Every Claude subscription you have, as one pool: routing, usage, pace and agents under the prompt",
+      "description": "Every Claude subscription you have, used together: routing, usage, pace and agents under the prompt",
       "source": {
         "source": "archive",
         "url": "https://github.com/heyJordanParker/oneclaude/releases/download/v0.15.2/oneclaude-0.15.2.zip",

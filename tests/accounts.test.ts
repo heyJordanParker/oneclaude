@@ -162,7 +162,7 @@ test('Retry names the cause when the pool clears no blocks: another oneclaude ve
     return tested.shown.toasts.filter((toast) => toast.type === 'error').map(({ message, description }) => ({ message, description }))
   }
   const message = "Could not clear turing's blocks"
-  expect(await pressed({ status: 404, ok: false, headers: {}, text: '' })).toEqual([{ message, description: '404 Not Found: the pool runs oneclaude 0.10.0. Reload this session.' }])
+  expect(await pressed({ status: 404, ok: false, headers: {}, text: '' })).toEqual([{ message, description: '404 Not Found: the proxy runs oneclaude 0.10.0. Reload this session.' }])
   expect(await pressed(new Error('connection refused'))).toEqual([{ message, description: `${LOCAL_POOL} did not respond.` }])
   expect(await pressed({ status: 502, ok: false, headers: {}, text: '{"error":"auth not found"}' })).toEqual([{ message, description: '502: auth not found' }])
 })

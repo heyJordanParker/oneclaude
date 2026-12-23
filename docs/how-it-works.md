@@ -1,6 +1,6 @@
 # How it works
 
-oneclaude runs every Claude subscription you have as one pool. Claude Code sends each request to [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) at its `ANTHROPIC_BASE_URL`, `127.0.0.1:8317` on this machine by default, which holds a login for each of your accounts. oneclaude is the proxy's scheduler plugin: for each request, the proxy asks it which account to use.
+oneclaude uses every Claude subscription you have together. Claude Code sends each request to [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) at its `ANTHROPIC_BASE_URL`, `127.0.0.1:8317` on this machine by default, which holds a login for each of your accounts. oneclaude is the proxy's scheduler plugin: for each request, the proxy asks it which account to use.
 
 ```text
 Claude Code ──request──> CLIProxyAPI at ANTHROPIC_BASE_URL ──one of your logins──> Anthropic
@@ -12,7 +12,7 @@ Claude Code ──request──> CLIProxyAPI at ANTHROPIC_BASE_URL ──one of 
                                └──session record──────── the oneclaude mod in Claude Code
 ```
 
-The pool can run on another machine, and every machine whose `ANTHROPIC_BASE_URL` names it shares it ([A pool on another machine](installation.md#a-pool-on-another-machine)).
+The proxy can run on another machine, and every machine whose `ANTHROPIC_BASE_URL` names it shares it ([A proxy on another machine](installation.md#a-proxy-on-another-machine)).
 
 ## Which account a conversation gets
 
@@ -62,9 +62,9 @@ An account whose login Anthropic rejects (401) shows as signed out. A request th
 
 The proxy renews a Claude login 4 hours before it runs out. After a failed renewal it tries again in 5 minutes, or, when Anthropic answers `invalid_grant`, as for a refresh token that expired, after 1, 2, 4, 8 and 16 minutes, then every 30. The proxy tells no plugin about a failed renewal, so oneclaude reads when each login runs out from its file. A login the proxy holds a refresh token for that is still unrenewed an hour after its renewal was due shows as signing out, with when it runs out, but only while Anthropic has answered for the last 10 minutes with no request left unanswered. By then the proxy tried at least 6 times, and at least twice with a working network, so only a sign-in renews it. A renewal that failed because the network was down renews once it is back, and shows nothing. The warning stays until the login file changes, and logs once. A copy of Claude Code's login holds no refresh token, so Claude Code renews it and it never shows here.
 
-oneclaude watches the folder that holds the proxy's logins, which the install names in its `auth-dir` setting ([Configuration](configuration.md#auth-dir)). When a login file is written, added or removed, as a sign-in does, it lists the accounts again, drops an account whose file is gone, clears the proxy's blocks on a signed-out or refused account whose login changed, and reads the usage at once of each account that is signed out, refused, not read yet, or whose login a request found rejected. The proxy lists a new login only once its own watch read the file, so oneclaude asks it again until it does, for up to 2 seconds. So a new account joins the pool, and an account you sign in again shows signed in under the prompt, within a second. A write that comes as several file events counts once.
+oneclaude watches the folder that holds the proxy's logins, which the install names in its `auth-dir` setting ([Configuration](configuration.md#auth-dir)). When a login file is written, added or removed, as a sign-in does, it lists the accounts again, drops an account whose file is gone, clears the proxy's blocks on a signed-out or refused account whose login changed, and reads the usage at once of each account that is signed out, refused, not read yet, or whose login a request found rejected. The proxy lists a new login only once its own watch read the file, so oneclaude asks it again until it does, for up to 2 seconds. So a new account joins the others, and an account you sign in again shows signed in under the prompt, within a second. A write that comes as several file events counts once.
 
-oneclaude routes no Codex requests. It reads each Codex account's weekly usage from ChatGPT's usage endpoint, `chatgpt.com/backend-api/wham/usage`, so the Accounts tab can show it beside the Claude pool.
+oneclaude routes no Codex requests. It reads each Codex account's weekly usage from ChatGPT's usage endpoint, `chatgpt.com/backend-api/wham/usage`, so the Accounts tab can show it beside the Claude accounts.
 
 ## Blocks
 
@@ -75,13 +75,13 @@ The proxy blocks a model on an account, or the whole account, after some failed 
 
 Only the proxy knows its blocks, and the proxy checks the management key with bcrypt on every request, so the mod reads them only when they may have changed, and once per machine. The plugin counts a blocks change at each event that may change them: a request Anthropic failed, the first answer after one, a retry, and a changed login file, after the plugin cleared the blocks a new login fixes. Of the sessions on one machine, the first the plugin answers with a new blocks change reads the blocks, and keeps the reading in `blocks.json` in the mod's data folder under that change, where every other session there takes it.
 
-## How the mod follows the pool
+## How the mod follows the usage
 
-A session draws the pool line from the last status any session showed, which cmod keeps in the mod's saved state, so the line shows its numbers in the first draw, before the pool answers. The first answer replaces them within a second.
+A session draws the usage line from the last status any session showed, which cmod keeps in the mod's saved state, so the line shows its numbers in the first draw, before the proxy answers. The first answer replaces them within a second.
 
-The plugin counts each change to what its status says, leaving out what only the clock moves. Each session asks for `status.json?after=<the change it drew>`, and the plugin holds the ask until the next change, so every open session draws it within a second. With no change, the plugin answers after 20 seconds anyway, with the status as it is, and every answer says by when the next one comes at the latest, 25 seconds, under the 30 seconds Claude Code gives a mod's request. A pool that sends nothing by then shows `pool unreachable` until it answers. An ask that fails is asked again after 1, 2, 4, 8, then every 16 seconds, as cmod restarts a program. A plugin of oneclaude 0.9.3 or earlier answers at once, so the mod asks it again a second after each answer, as it does a plugin that is handing over to its next version.
+The plugin counts each change to what its status says, leaving out what only the clock moves. Each session asks for `status.json?after=<the change it drew>`, and the plugin holds the ask until the next change, so every open session draws it within a second. With no change, the plugin answers after 20 seconds anyway, with the status as it is, and every answer says by when the next one comes at the latest, 25 seconds, under the 30 seconds Claude Code gives a mod's request. A proxy that sends nothing by then shows `proxy unreachable` until it answers. An ask that fails is asked again after 1, 2, 4, 8, then every 16 seconds, as cmod restarts a program. A plugin of oneclaude 0.9.3 or earlier answers at once, so the mod asks it again a second after each answer, as it does a plugin that is handing over to its next version.
 
-Each session sends its record on its own, one post at a time, and a record the pool didn't take goes again at the next status the pool answers. A session `/clear` starts never waits on a post of the session before it.
+Each session sends its record on its own, one post at a time, and a record the proxy didn't take goes again at the next status the proxy answers. A session `/clear` starts never waits on a post of the session before it.
 
 ## The log
 
@@ -90,7 +90,7 @@ The plugin logs each event that changed where requests go, one sentence each, an
 - **Rate limits**: `Anthropic rate limited work (429).` once per account until 10 minutes pass without one.
 - **Overloads**: `Anthropic returned 529 Overloaded to work.` once per account the same way.
 - **Other failures**: `Anthropic returned 500 Internal Server Error to work.`, with the status of the first error, once per account the same way.
-- **Failed connections**: `oneclaude couldn't reach Anthropic: the DNS lookup of api.anthropic.com timed out.` when a request got no answer at all, with the cause of the first failure, such as `the connection was refused`, `the connection was reset` or `the connection dropped`. The 504 the proxy makes up when its own deadline passes counts the same, as `the request timed out`, while every other 504, such as one from Anthropic, logs as `Anthropic returned 504 Gateway Timeout to work.` A failed connection is the pool's network, not an account, so it logs once for the whole pool until 10 minutes pass without one, however many accounts the proxy tried.
+- **Failed connections**: `oneclaude couldn't reach Anthropic: the DNS lookup of api.anthropic.com timed out.` when a request got no answer at all, with the cause of the first failure, such as `the connection was refused`, `the connection was reset` or `the connection dropped`. The 504 the proxy makes up when its own deadline passes counts the same, as `the request timed out`, while every other 504, such as one from Anthropic, logs as `Anthropic returned 504 Gateway Timeout to work.` A failed connection is the network of the proxy's machine, not an account, so it logs once for all accounts until 10 minutes pass without one, however many accounts the proxy tried.
 - **404s**: `Anthropic returned 404 Not Found for Opus 5.5 on work.`, then `oneclaude cleared the proxy's blocks on work, set after a 404 for Opus 5.5.` when oneclaude cleared the blocks that followed, once per account the same way.
 - **Retries**: `oneclaude retried work on request.` after **Retry**, or any call to the retry route, then the login line its answer brings.
 - **Refused subagents**: `oneclaude refused a new Opus subagent: every account reached its limit of 19.` once per refusal spell. The line under the prompt says `agent limit reached` until 3 minutes, `subagents.retry-after`, pass without a refusal.
@@ -140,9 +140,9 @@ A proxy oneclaude installs listens on `127.0.0.1`, so only this machine reaches 
 
 The plugin adds these addresses to the proxy, which answer anyone who reaches the proxy, with no key:
 
-- `/v0/resource/plugins/oneclaude/status.json`: the pool, every account, and the last 24 hours of the log, which the mod reads. Each account shows as the part of its address before the `@`. With `?after=<change>` it answers at the next change, or after 20 seconds. With `?device=<id>` it sets `reads_blocks` on the first answer to that machine that names a new blocks change. The mod sends cmod's id for its machine, a hash that never shows the computer's own.
+- `/v0/resource/plugins/oneclaude/status.json`: the combined usage, every account, and the last 24 hours of the log, which the mod reads. Each account shows as the part of its address before the `@`. With `?after=<change>` it answers at the next change, or after 20 seconds. With `?device=<id>` it sets `reads_blocks` on the first answer to that machine that names a new blocks change. The mod sends cmod's id for its machine, a hash that never shows the computer's own.
 - `/v0/resource/plugins/oneclaude/history.json`: each account's requests by the hour, and the log, for the last 7 days.
 - `/v0/resource/plugins/oneclaude/usage.json`: the Usage table for `?period=quarter`, `month`, `week`, `yesterday`, or `today`, by `?by=account`, `model`, `agent`, `project`, `session`, `time`, which steps by the hour over a day, the week over 90 days, and the day otherwise, or `minute`, which steps a day by the minute, sorted by `?units=cost` or `tokens`, for one project with `?project=<folder name>`, or one folder with `?project=<full path>`, with the last 30 days for the chart. The Accounts tab, the dashboard, and **Optimize usage** read it.
 - `/v0/resource/plugins/oneclaude/dashboard`: the dashboard page, which the control panel shows under oneclaude in its plugin menu.
 
-`POST /v0/management/plugins/oneclaude/retry` with `{"auth_index": "<the account's>"}` clears every block on that account, asks Anthropic about it once, logs it, and answers once Anthropic did. `POST /v0/management/plugins/oneclaude/session` with `{"session", "project", "agents", "filters"}` keeps a session's record, and refuses a filter that names neither a cmod interface nor an address on the pool's machine. Both need the proxy's management key.
+`POST /v0/management/plugins/oneclaude/retry` with `{"auth_index": "<the account's>"}` clears every block on that account, asks Anthropic about it once, logs it, and answers once Anthropic did. `POST /v0/management/plugins/oneclaude/session` with `{"session", "project", "agents", "filters"}` keeps a session's record, and refuses a filter that names neither a cmod interface nor an address on the proxy's machine. Both need the proxy's management key.

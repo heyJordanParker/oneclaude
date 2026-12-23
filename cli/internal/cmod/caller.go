@@ -267,7 +267,7 @@ func (c *Caller) connected(ctx context.Context) (*Wire, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fmt.Errorf("%w: %w", errAway, Problem("cmod serve does not run on the computer the pool runs on"))
+		return nil, fmt.Errorf("%w: %w", errAway, Problem("cmod serve does not run on the computer the proxy runs on"))
 	}
 	c.mu.Lock()
 	c.wire = wire

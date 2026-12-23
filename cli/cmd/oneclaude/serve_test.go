@@ -162,7 +162,7 @@ func TestTheProgramActsOnAnAccountByItsNameAndNamesTheCause(t *testing.T) {
 	if strings.Join(pool.actions, "\n") != "retry Bearer oneclaude {\"auth_index\":\"t1\"}\nreset Bearer oneclaude {\"auth_index\":\"t1\"}" {
 		t.Fatalf("actions %q", pool.actions)
 	}
-	if err := watched.act(ctx, "hopper", "retry"); err == nil || err.Error() != "The pool holds no account hopper." {
+	if err := watched.act(ctx, "hopper", "retry"); err == nil || err.Error() != "The proxy holds no account hopper." {
 		t.Fatalf("hopper: %v", err)
 	}
 }
@@ -301,7 +301,7 @@ func TestTheProgramProvidesOneclaudePoolToCmodServeAndTellsItsListenersEachChang
 	}
 	serve.queue(map[string]any{"jsonrpc": "2.0", "id": 9, "method": "oneclaude/Pool.retry", "params": []any{map[string]any{"account": "hopper"}}})
 	eventually(t, "the retry answer", func() bool { return serve.postedWith("id", 9) != nil })
-	if got := mustJSON(serve.postedWith("id", 9)["error"]); !strings.Contains(got, "The pool holds no account hopper.") {
+	if got := mustJSON(serve.postedWith("id", 9)["error"]); !strings.Contains(got, "The proxy holds no account hopper.") {
 		t.Fatalf("retry %s", got)
 	}
 }

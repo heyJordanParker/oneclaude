@@ -158,7 +158,7 @@ export const oneclaude = defineMod({
       })
     }
     const machine = device.read().then(({ id }) => id, (error: unknown) => {
-      mod.log(`oneclaude names no machine to the pool, so this session reads every blocks change itself: ${String(error)}`)
+      mod.log(`oneclaude names no machine to the proxy, so this session reads every blocks change itself: ${String(error)}`)
       return undefined
     })
     // ask asks the pool Claude Code uses for its status after the change
@@ -189,7 +189,7 @@ export const oneclaude = defineMod({
       let failures = 0
       for (;;) {
         const status = await ask(after).catch((error: unknown) => {
-          mod.log(`oneclaude could not ask the pool for its status: ${String(error)}`)
+          mod.log(`oneclaude could not ask the proxy for its status: ${String(error)}`)
           return undefined
         })
         if (status === undefined) {
@@ -234,14 +234,14 @@ export const oneclaude = defineMod({
     // turning it on or off. setup never waits for that answer, because cmod
     // runs no addFilter before setup returns.
     const drawing = mods.isLoaded('cmod-claude-code').catch((error: unknown) => {
-      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claude-code runs: ${String(error)}`)
+      mod.log(`oneclaude draws the line itself, because it could not tell whether cmod-claude-code runs: ${String(error)}`)
       return false
     }).then((isDrawnByCmodClaudeCode) => {
       if (isDrawnByCmodClaudeCode) return undefined
       view = addView()
       mod.widgets.add({
         id: 'pool',
-        title: 'Pool usage',
+        title: 'Combined usage',
         areas: [BelowPrompt, Dashboard],
         render: (current) => <PoolLine line={current.state.memory.line} isOpen={current.state.memory.isOpen} onToggle={toggle} onTrouble={showTrouble} />,
       })

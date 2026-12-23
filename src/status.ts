@@ -86,7 +86,7 @@ export async function manage(mod: Mod<OneclaudeState>, key: string, path: string
 
 
 export const PROBLEMS: Readonly<Record<Problem, string>> = {
-  'proxy-down': 'pool unreachable',
+  'proxy-down': 'proxy unreachable',
   'plugin-off': 'plugin off',
   unreadable: 'status unreadable',
 }
@@ -181,8 +181,8 @@ async function act(mod: Mod<OneclaudeState>, account: Account, action: 'retry' |
   const response = await manage(mod, key, `/plugins/oneclaude/${action}`, { method: 'POST', body: JSON.stringify({ auth_index: account.auth_index }) })
   if (response === undefined) return `${pool} did not respond.`
   if (response.ok) return undefined
-  if (response.status === 401) return '401 Unauthorized: the pool rejected the management key. Enter it in the Install oneclaude tab.'
-  if (response.status === 404 && response.text.trim() === '') return `404 Not Found: the pool runs oneclaude ${mod.state.memory.reading?.status.version ?? 'of another version'}. Reload this session.`
+  if (response.status === 401) return '401 Unauthorized: the proxy rejected the management key. Enter it in the Install oneclaude tab.'
+  if (response.status === 404 && response.text.trim() === '') return `404 Not Found: the proxy runs oneclaude ${mod.state.memory.reading?.status.version ?? 'of another version'}. Reload this session.`
   return `${response.status}: ${errorOf(response.text)}`
 }
 
