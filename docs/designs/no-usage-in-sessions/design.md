@@ -52,7 +52,7 @@ proxy
 
 A record goes at the start, and when the project, the agents, the filters, the running mods, or the proxy's address changes. One the proxy did not take goes again after 1, 2, 4, 8, then every 16 seconds. So does one that left out a filter because its mod does not run yet. A new install still points Claude Code at the proxy, once the proxy first answers.
 
-`/accounts` stays oneclaude's command, which cmod-claude-code listens to. A session without cmod-claude-code has no such command.
+cmod-claude-code adds `/accounts` itself, because the first mod that answers a command ends it. While oneclaude added it, a session that loaded oneclaude first opened nothing.
 
 oneclaude does not name cmod-claude-code as a dependency. A mod that depends on oneclaude lists only its own dependencies in its marketplace, so Claude Code would find no cmod-claude-code there, and would not load oneclaude.
 
@@ -79,10 +79,11 @@ Decisions: [0005](../../architecture/decisions/0005-the-install-does-the-setup.m
 Designs: none
 
 ## Overlaps
-Seeing the usage and Accounts stood in oneclaude and in cmod-claude-code. cmod-claude-code owns it now. `src/UX.md` keeps what Jordan decided about those screens until cmod-claude-code's `UX.md` holds it.
+Seeing the usage and Accounts stood in oneclaude and in cmod-claude-code. cmod-claude-code owns it now. Its `UX.md` holds what Jordan decided about those screens. `src/UX.md` keeps the lines the dashboard follows.
 
 ## Plan
 1. The record's own retry, then the deletion, in one commit.
+2. The `/accounts` command, once a release of cmod-claude-code adds it.
 
 ## Verification
 - `bun test`: a record goes again by itself, a late filter joins, a session asks for no usage.
@@ -90,9 +91,11 @@ Seeing the usage and Accounts stood in oneclaude and in cmod-claude-code. cmod-c
 
 ## Done when
 - `git grep -nE "views.add|widgets.add|usage.json" -- src` finds nothing: the old drawings are gone.
+- `git grep -nE "slashCommand" -- src` finds nothing: oneclaude adds no command.
 - `make -C cli -j2 check` passes.
 
 ## Revisions
+- 4: deletes `/accounts` too, which cmod-claude-code now adds.
 - 3: deletes the old drawings instead of feeding them from the program.
 - 2: one program read the usage for the old drawings too.
 - 1: refused, because usage and filters could go missing for up to 20 seconds.
