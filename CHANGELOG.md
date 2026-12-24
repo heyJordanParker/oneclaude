@@ -2,6 +2,15 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.16.0]
+
+### Changed
+- [cmod-claude-code](https://github.com/heyJordanParker/cmod-claude-code) draws the usage line and `/accounts`. oneclaude's own copies are gone. If you don't have it, run `cmod install heyJordanParker/cmod-claude-code`.
+- Open sessions no longer ask the proxy for your usage. One program on your computer reads it for all of them.
+
+### Fixed
+- A session's filters, such as recall, reach a proxy that was away within 16 seconds of its return, by themselves.
+
 ## [0.15.2]
 
 ### Fixed

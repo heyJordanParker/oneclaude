@@ -1,27 +1,28 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
-import { oneclaude } from '../src/mod.js'
-import { LOCAL_POOL } from '../src/status.js'
-import { INSPECT, MEMORY, OK, REFUSED, addFilter, answerOf, answered, comes, heldPool, recording, refusing, status } from './helpers.js'
+import { LOCAL_POOL } from '../src/proxy.js'
+import { INSPECT, MEMORY, OK, REFUSED, addFilter, answerOf, comes, heldPool, rebuildTools, recording, refusing } from './helpers.js'
 
 // A slow machine fails no test: only one that hangs reaches this.
 setDefaultTimeout(600_000)
 
 test('a session tells the pool its project as it starts, with no filters, so a mod that is gone leaves none behind', async () => {
   const { tested, records } = recording()
-  await tested.type('/accounts')
+  await tested.start()
+  await tested.settle()
   expect(records[0]).toEqual({ record: { session: 'test-session', project: '/Users/turing/dotfiles', agents: {}, filters: [] }, key: 'Bearer oneclaude' })
-  expect((await tested.shown.view.lines()).join('\n')).not.toContain('memory')
 })
 
 test('a session keeps its filters when oneclaude restarts, so the pool still runs them', async () => {
   const { tested, records } = recording(undefined, LOCAL_POOL, { filters: [{ name: 'memory', url: 'http://127.0.0.1:4100/' }] })
-  await tested.type('/accounts')
+  await tested.start()
+  await tested.settle()
   expect(records.at(-1)?.record.filters).toEqual([{ name: 'memory', url: 'http://127.0.0.1:4100/' }])
 })
 
 test('a kept filter whose mod no longer runs never reaches the pool', async () => {
   const { tested, records } = recording(undefined, LOCAL_POOL, { loaded: ['inspect'], filters: [{ name: 'memory', url: 'http://127.0.0.1:4100/' }, { name: 'inspect', url: 'unix:/tmp/inspect.sock' }] })
-  await tested.type('/accounts')
+  await tested.start()
+  await tested.settle()
   expect(records.at(-1)?.record.filters).toEqual([{ name: 'inspect', url: 'unix:/tmp/inspect.sock' }])
 })
 
@@ -163,32 +164,49 @@ test('a filter removed while its post is on its way is gone from the pool\'s las
   expect(await filters.state()).toEqual({ saved: [], taken: [] })
 })
 
-test('a failed status ask leaves what is saved and taken as it was', async () => {
+test('a record the pool never answered goes again by itself after 1, 2, 4, 8, then every 16 seconds, until it is taken', async () => {
   const { tested, pool, filters } = await heldPool()
   pool.answer = () => OK
   pool.held.shift()!(OK)
-  await addFilter(tested, MEMORY)
-  await tested.settle()
-  const heard = pool.changes
-  pool.statuses.shift()!(new Error('connection refused'))
-  await tested.settle()
-  expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [MEMORY] })
-  expect(pool.changes).toBe(heard)
-})
-
-test('a record the pool never answered goes again at a status that repeats the last change', async () => {
-  const { tested, pool, filters } = await heldPool()
-  const answer = { ...OK, text: JSON.stringify({ ...status, change: 1 }) }
-  pool.answer = () => OK
-  pool.held.shift()!(OK)
-  pool.statuses.shift()!(answer)
   await tested.settle()
   pool.answer = () => new Error('aborted: no complete answer within 30000ms')
   expect(await addFilter(tested, MEMORY)).toEqual({ value: undefined })
-  expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [] })
+  for (const ms of [1000, 2000, 4000, 8000, 16_000]) {
+    expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [] })
+    const sent = pool.records.length
+    pool.lapse(ms)
+    await comes(() => expect(pool.records.length).toBe(sent + 1))
+    await tested.settle()
+  }
   pool.answer = () => OK
-  pool.statuses.shift()!(answer)
+  pool.lapse(16_000)
   await comes(async () => expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [MEMORY] }))
+  await tested.settle()
+  expect(pool.waits()).toEqual([])
+})
+
+test('a kept filter whose mod runs only after the session\'s first record reaches the pool by itself', async () => {
+  let runs = false
+  const { tested, pool, filters } = await heldPool({ filters: [MEMORY], runs: () => runs })
+  pool.answer = () => OK
+  pool.held.shift()!(OK)
+  await comes(async () => expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [] }))
+  await tested.settle()
+  runs = true
+  pool.lapse(1000)
+  await comes(async () => expect(await filters.state()).toEqual({ saved: [MEMORY], taken: [MEMORY] }))
+})
+
+test('a filter whose mod is turned off leaves the pool when Claude Code rebuilds its tools', async () => {
+  let runs = true
+  const { tested, pool } = await heldPool({ filters: [MEMORY], runs: () => runs })
+  pool.answer = () => OK
+  pool.held.shift()!(OK)
+  await tested.settle()
+  expect(pool.records.at(-1)?.filters).toEqual([MEMORY])
+  runs = false
+  await rebuildTools(tested)
+  await comes(() => expect(pool.records.at(-1)?.filters).toEqual([]))
 })
 
 test('a restarted session knows what the pool took before it answers, and a fork knows nothing until its own record is taken', async () => {

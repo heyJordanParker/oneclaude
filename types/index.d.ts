@@ -77,7 +77,7 @@ export type Codex = {
 // change counts the changes to the status, and blocks_change the events that
 // may have changed the proxy's blocks. answers_within_ms is when the answer
 // to status.json?after=<change> comes at the latest. reads_blocks marks the
-// one answer per machine whose session reads the blocks of its blocks change.
+// one answer per machine whose program reads the blocks of its blocks change.
 // The plugin of oneclaude 0.9.3 and earlier sends none of them, and answers
 // at once.
 export type Status = {

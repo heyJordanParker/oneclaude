@@ -2,7 +2,7 @@
 
 oneclaude's program provides the interface `oneclaude/Pool` to every app on the computer, so a mod in Claude Code, Herdr, or the browser reads what the usage line and the Accounts view show, acts on an account, and hears each change. cmod-claude-code draws the usage line and the Accounts view from it.
 
-The program is `oneclaude serve`, which cmod runs as the mod's one copy on the computer while a Claude Code session runs oneclaude. It follows the proxy that `ANTHROPIC_BASE_URL` names in Claude Code's user settings, as each session's usage line does, whichever session started it.
+The program is `oneclaude serve`, which cmod runs as the mod's one copy on the computer while a Claude Code session runs oneclaude. It follows the proxy that `ANTHROPIC_BASE_URL` names in Claude Code's user settings, whichever session started it.
 
 Type the interface in your mod's `types/index.d.ts` with the shape oneclaude's [types/index.d.ts](../types/index.d.ts) gives it, then ask for the provider:
 
@@ -28,6 +28,6 @@ pool.onChange({}, async () => draw(await pool.status()))
 
 - `Change` is told each time the reading or the problem changes, with the status's `change` when the plugin counts its changes.
 
-## While cmod-claude-code runs
+## In Claude Code
 
-While cmod-claude-code is loaded in a session, oneclaude adds no usage line and no Accounts view there, so turning cmod-claude-code on or off in `/plugin` swaps between the two. `/accounts` stays oneclaude's command.
+cmod-claude-code draws the usage line and the Accounts view from this interface. `/accounts` is oneclaude's command, which a session has while cmod-claude-code runs in it.

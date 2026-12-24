@@ -1,6 +1,6 @@
 # WHY
 
-oneclaude uses every Claude subscription account a person has together: a CLIProxyAPI plugin places each Claude Code agent on an account, and a cmod mod shows their combined usage under the prompt.
+oneclaude uses every Claude subscription account a person has together: a CLIProxyAPI plugin places each Claude Code agent on an account, and a cmod mod tells the proxy about each session. cmod-claude-code draws their combined usage under the prompt.
 
 # Facts
 
@@ -15,7 +15,7 @@ oneclaude uses every Claude subscription account a person has together: a CLIPro
 - The proxy consults only one scheduler plugin, so Seat Pacer must be off for oneclaude to route.
 - The proxy tells plugins of no credential change and hands its `auth-dir` only to provider plugins, so the plugin watches that folder itself. It lists every JSON file under `auth-dir` as a credential, so the plugin keeps its own files in its `data-dir`.
 - Anthropic's refresh tokens work once, so Claude Code stays the only program that refreshes its login. A copy of that login in the proxy carries no refresh token, and the plugin never runs Claude Code, as `claude auth status` can spend the refresh token without saving the new one.
-- The proxy bans an address for 30 minutes after 5 refused management keys, and checks each key with bcrypt, about 144 ms per request. So the mod sends only a saved key or one the person just typed, and reads `/v0/management/auth-files` only when the plugin names a new blocks change.
+- The proxy bans an address for 30 minutes after 5 refused management keys, and checks each key with bcrypt, about 144 ms per request. So the mod sends only a saved key or one the person just typed, and oneclaude's program reads `/v0/management/auth-files` only when the plugin names a new blocks change.
 - Plugin routes answer only under `/v0/management`, not the panel's `/v8/management`.
 - The proxy HTML-escapes the strings of a plugin's management answers, so an error the mod shows holds no quote, ampersand, or angle bracket.
 - The proxy writes Anthropic's errors without calling any plugin, so filters never see them. A response's interceptor calls share one lifecycle `RequestID`, while each upstream attempt's usage record gets a new one.
@@ -24,8 +24,6 @@ oneclaude uses every Claude subscription account a person has together: a CLIPro
 - Anthropic fills accounts on the same plan at different rates, so `pace` counts each account at its own quota per dollar.
 - The plugin writes `usage.json` back from memory on every save, so a hand edit to it holds only if it lands just before a new version loads.
 - The Architect's sessions run the mod linked from this checkout. An edit under `src/` reaches an open session only after Reload on its `Plugins changed` toast, so open sessions can run an older mod than the proxy's plugin.
-- Herdr draws the Accounts view in a proportional font, so the row names and the Usage control names in `src/views/accounts.tsx` align with a Box's `minWidth` and not with spaces.
-- A tmux capture of Claude Code drops the Nerd Font glyphs Ghostty draws, so a capture never proves a glyph is missing.
 - macOS lets a process reach a local network address, such as an OrbStack machine's `192.168.139.x`, by the Local Network access of the terminal app that started its process tree, and refuses with `EHOSTUNREACH`. `/usr/bin/curl` reaches the address regardless, so curl proves nothing for oneclaude.
 - `README.md` links the user documentation, the pages directly in `docs/`.
 

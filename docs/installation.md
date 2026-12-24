@@ -15,13 +15,18 @@ oneclaude is a [cmod](https://github.com/heyJordanParker/cmod) mod: a Claude Cod
 ```bash
 npm install -g @cmodjs/cli
 cmod install heyJordanParker/oneclaude
+cmod install heyJordanParker/cmod-claude-code
 ```
 
-`bun add -g @cmodjs/cli` installs cmod as well. In Claude Code, these two commands do the same as `cmod install`:
+[cmod-claude-code](https://github.com/heyJordanParker/cmod-claude-code) draws the usage line and `/accounts` in Claude Code. oneclaude routes requests and runs filters without it.
+
+`bun add -g @cmodjs/cli` installs cmod as well. In Claude Code, these commands do the same as `cmod install`:
 
 ```text
 /plugin marketplace add heyJordanParker/oneclaude
 /plugin install oneclaude@oneclaude
+/plugin marketplace add heyJordanParker/cmod-claude-code
+/plugin install cmod-claude-code@cmod-claude-code
 ```
 
 `cmod install` adds oneclaude's marketplace to Claude Code and installs the oneclaude plugin and the cmod plugin it needs, which runs on cmod 5.0.0 or later. Then it sets oneclaude up without asking: it runs `./setup/install.sh`, and `./setup/uninstall.sh` once you remove oneclaude. In Claude Code, a toast above the prompt shows the setup with a progress bar, and in a terminal `cmod install` prints each step. cmod also turns on automatic updates for oneclaude's marketplace, unless you chose otherwise in `/plugin`, Marketplaces.
