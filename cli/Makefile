@@ -16,7 +16,6 @@ export MACOSX_DEPLOYMENT_TARGET := 13.0
 # The routing plugin is a cgo library. clang builds it for macOS, and zig for
 # Linux, so one Mac builds every machine.
 cc_darwin-arm64 := clang -arch arm64
-cc_darwin-x64   := clang -arch x86_64
 cc_linux-arm64  := zig cc -target aarch64-linux-gnu
 cc_linux-x64    := zig cc -target x86_64-linux-gnu
 
