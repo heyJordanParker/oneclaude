@@ -545,9 +545,6 @@ ${text}
 </${mod}_mod>`;
 }
 
-// node_modules/@cmodjs/core/session/context/turn/message/prompt.js
-var Prompt = "prompt";
-
 // node_modules/@cmodjs/core/session/context/turn/message/sender.js
 var Person = "person";
 var Mod = "mod";
@@ -4235,10 +4232,8 @@ function filledButton({ key, label, hotkey, variant = "secondary", onPress }) {
 }
 
 // node_modules/@cmodjs/core/ui/areas.js
-var BelowPrompt = "belowPrompt";
 var Working = "working";
 var TurnEnd2 = "turnEnd";
-var Dashboard = "dashboard";
 
 // node_modules/@cmodjs/core/ui/panes.js
 var partId = /^[A-Za-z0-9_-]{1,64}$/;
@@ -7737,6 +7732,10 @@ var settings = {
   beforeChange: (matcherOrListener, listener) => bound().settings.beforeChange(matcherOrListener, listener),
   onChange: (matcherOrListener, listener) => bound().settings.onChange(matcherOrListener, listener)
 };
+var tools = {
+  list: () => bound().tools.list(),
+  onChange: (listener) => bound().tools.onChange(listener)
+};
 var fs = {
   read: (path) => bound().fs.read(path),
   write: (path, text) => bound().fs.write(path, text),
@@ -7746,18 +7745,8 @@ var fs = {
   stat: (path, options) => bound().fs.stat(path, options),
   onChange: (matcher, listener) => bound().fs.onChange(matcher, listener)
 };
-var process = {
-  run: (argv, options) => bound().process.run(argv, options),
-  spawn: (argv, options) => bound().process.spawn(argv, options)
-};
 var http = {
   fetch: (url, options) => bound().http.fetch(url, options)
-};
-var device = {
-  read: () => bound().device.read()
-};
-var clipboard = {
-  write: (text) => bound().clipboard.write(text)
 };
 var mods = {
   isLoaded: (name) => bound().mods.isLoaded(name)
@@ -8051,82 +8040,7 @@ function addressOf(line) {
   return;
 }
 
-// node_modules/@cmodjs/core/jobs/slash-command.js
-import { parse as parse2 } from "./cmod-vendor.js";
-
-// node_modules/@cmodjs/core/jobs/permissions/find-project-scope.js
-import { basename as basename4, dirname as dirname2, resolve as resolve6 } from "./cmod-vendor.js";
-
-// node_modules/@cmodjs/core/utils/matches-glob.js
-import { picomatch as picomatch2 } from "./cmod-vendor.js";
-
-// node_modules/@cmodjs/core/jobs/permissions/match-target.js
-import { basename as basename5 } from "./cmod-vendor.js";
-
-// node_modules/@cmodjs/core/jobs/context.js
-function withinDeadline(mod, deadline, subject, run) {
-  return beforeDeadline(engineOf(mod).claude.clock, deadline, subject, () => Promise.resolve().then(run));
-}
-
-// node_modules/@cmodjs/core/jobs/slash-command.js
-var deadline = { ms: 30000, job: "slashCommand" };
-var commandName = /^[A-Za-z0-9_-]{1,64}$/;
-function slashCommand(options) {
-  const { name, description, argumentHint, immediate, reply } = options;
-  return (job) => {
-    const { mod, announce, reserveName } = job;
-    const { claude, router, report, answerInput } = engineOf(mod);
-    if (!commandName.test(name))
-      throw new Error(`${mod.name}: "${name}" is not a slash command name. Use 1 to 64 letters, digits, "_", or "-", without the slash.`);
-    const reserved = reserveName("slashCommand", name, `${mod.name}: the slash command /${name} is already added. Give each slashCommand its own name.`);
-    let registered;
-    claude.command.register({ name, description, ...argumentHint === undefined ? {} : { argumentHint }, ...immediate === undefined ? {} : { immediate } }).then(({ command }) => {
-      registered = command;
-    }, (error) => {
-      report({ id: `command:${name}`, message: `/${name} is not added`, error });
-    });
-    announce(`/${name}`);
-    const answering = router.add("command.run", async (e, next) => {
-      if (e.command !== registered)
-        return next(e);
-      try {
-        return await answerInput(async () => answerOf(mod.name, await withinDeadline(mod, deadline, `/${name}`, () => reply({ args: e.args, positionals: splitWords(e.args) }, mod))), () => next(e));
-      } catch (error) {
-        return { text: `/${name} failed: ${oneLine(error)}` };
-      }
-    });
-    return {
-      name,
-      remove() {
-        answering.remove();
-        reserved.remove();
-      }
-    };
-  };
-}
-function answerOf(name, reply) {
-  if (reply === undefined)
-    return {};
-  if (typeof reply === "string")
-    return { text: reply };
-  return { ...reply.text === undefined ? {} : { text: reply.text }, ...reply.note === undefined ? {} : { context: [modNote(name, reply.note)] } };
-}
-function splitWords(args) {
-  return parse2(args, (key) => `$${key}`).flatMap((entry) => {
-    if (typeof entry === "string")
-      return [entry];
-    if ("comment" in entry)
-      return [];
-    if (entry.op === "glob")
-      return [entry.pattern];
-    return [entry.op];
-  });
-}
-function oneLine(error) {
-  return messageOf(error).replace(/\s*\n\s*/g, " ");
-}
-
-// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-oneclaude-N8YpkF/release/src/status.ts
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-dO1HM2/release/src/proxy.ts
 var LOCAL_POOL = "http://127.0.0.1:8317";
 async function baseUrlOf() {
   const env = (await settings.user.read())["env"];
@@ -8135,29 +8049,6 @@ async function baseUrlOf() {
 async function poolOf() {
   const base = await baseUrlOf();
   return typeof base === "string" && base !== "" ? base.replace(/\/+$/, "") : LOCAL_POOL;
-}
-var resourcesOf = (pool) => `${pool}/v0/resource/plugins/oneclaude`;
-var statusUrl = (pool) => `${resourcesOf(pool)}/status.json`;
-var usageUrl = (pool) => `${resourcesOf(pool)}/usage.json`;
-var DASHBOARD = "/plugin-pages/oneclaude/0";
-var SIGN_IN = "/oauth";
-function panelUrl(pool, page, key) {
-  if (key === undefined)
-    return `${pool}/management.html#${page}`;
-  return `${resourcesOf(pool)}/dashboard#${new URLSearchParams({ key, page }).toString()}`;
-}
-async function openPanel(mod, page) {
-  const url = panelUrl(mod.state.memory.pool, page, await keyOf(mod));
-  const [system, place] = await Promise.all([
-    process.run(["uname", "-s"]).then(({ stdout }) => stdout.trim()),
-    process.run(["sh", "-c", 'printf "%s|%s%s" "$SSH_CONNECTION" "$DISPLAY" "$WAYLAND_DISPLAY"']).then(({ stdout }) => stdout)
-  ]);
-  const [ssh = "", display = ""] = place.split("|");
-  const opener = ssh !== "" ? undefined : system === "Darwin" ? "open" : display !== "" ? "xdg-open" : undefined;
-  if (opener !== undefined && await process.run([opener, url]).then(({ exitCode }) => exitCode === 0, () => false))
-    return;
-  await clipboard.write(url);
-  mod.toast("Copied the link to the panel", { description: "Open it in a browser on this computer." });
 }
 var KEY = "management-key";
 async function keyOf(mod) {
@@ -8178,1059 +8069,24 @@ async function manage(mod, key, path, init = {}) {
     await saveKey(mod, "");
   return response;
 }
-var PROBLEMS = {
-  "proxy-down": "pool unreachable",
-  "plugin-off": "plugin off",
-  unreadable: "status unreadable"
-};
-function warningOf(problem, status) {
-  return `${PROBLEMS[problem]} since ${momentOf(status.now, new Date().toISOString())}`;
-}
-async function read(pool, after, device) {
-  const query = new URLSearchParams({ ...after === undefined ? {} : { after: String(after) }, ...device === undefined ? {} : { device } }).toString();
-  const response = await http.fetch(query === "" ? statusUrl(pool) : `${statusUrl(pool)}?${query}`).catch((error) => String(error));
-  if (typeof response === "string")
-    return { problem: "proxy-down", cause: response };
-  if (response.status === 404)
-    return { problem: "plugin-off", cause: "the proxy answered 404" };
-  if (!response.ok)
-    return { problem: "proxy-down", cause: `the proxy answered ${response.status}` };
-  try {
-    return { status: JSON.parse(response.text) };
-  } catch (error) {
-    return { problem: "unreadable", cause: String(error) };
-  }
-}
-async function readBlocks(mod, key) {
-  const response = await manage(mod, key, "/auth-files");
-  if (response === undefined)
-    throw new Error("the proxy did not answer /auth-files");
-  if (!response.ok)
-    throw new Error(`the proxy answered /auth-files with ${response.status}`);
-  const { files } = JSON.parse(response.text);
-  const blocks = {};
-  for (const file of files ?? []) {
-    if (file.provider !== "claude" || file.auth_index === undefined || !file.cooldowns?.length)
-      continue;
-    blocks[file.auth_index] = file.cooldowns.map((cooldown) => ({
-      ...cooldown.scope === "model" && cooldown.model_key !== undefined ? { model: cooldown.model_key } : {},
-      until: cooldown.retry_at,
-      reason: cooldown.reason
-    }));
-  }
-  return blocks;
-}
-var BLOCKS = "blocks.json";
-async function lastBlocks(mod) {
-  return fs.read(`${mod.dataFolder}/${BLOCKS}`).then((text) => JSON.parse(text)).catch(() => {
-    return;
-  });
-}
-async function sharedBlocks(mod, change, isReader) {
-  const shared = await lastBlocks(mod);
-  if (change !== undefined && shared?.change === change)
-    return shared.blocks;
-  if (!isReader)
-    return;
-  const key = await keyOf(mod);
-  if (key === undefined)
-    return;
-  const blocks = await readBlocks(mod, key).catch((error) => {
-    mod.log(`oneclaude could not read the proxy's blocks: ${String(error)}`);
-    return;
-  });
-  if (blocks === undefined)
-    return;
-  await fs.write(`${mod.dataFolder}/${BLOCKS}`, JSON.stringify({ change, blocks })).catch((error) => mod.log(`oneclaude could not share the proxy's blocks with the other sessions: ${String(error)}`));
-  return blocks;
-}
-async function retry(mod, account) {
-  return act(mod, account, "retry");
-}
-async function reset(mod, account) {
-  return act(mod, account, "reset");
-}
-async function act(mod, account, action) {
-  const pool = mod.state.memory.pool;
-  const key = await keyOf(mod);
-  if (key === undefined)
-    return "No management key. Enter it in the Install oneclaude tab.";
-  const response = await manage(mod, key, `/plugins/oneclaude/${action}`, { method: "POST", body: JSON.stringify({ auth_index: account.auth_index }) });
-  if (response === undefined)
-    return `${pool} did not respond.`;
-  if (response.ok)
-    return;
-  if (response.status === 401)
-    return "401 Unauthorized: the pool rejected the management key. Enter it in the Install oneclaude tab.";
-  if (response.status === 404 && response.text.trim() === "")
-    return `404 Not Found: the pool runs oneclaude ${mod.state.memory.reading?.status.version ?? "of another version"}. Reload this session.`;
-  return `${response.status}: ${errorOf(response.text)}`;
-}
-function errorOf(text) {
-  try {
-    const error = JSON.parse(text).error;
-    return typeof error === "string" ? error : text;
-  } catch {
-    return text;
-  }
-}
-var RATE_LIMITS = ["quota", "credential_quota"];
-var LOGINS = ["unauthorized", "invalid_grant"];
-function heldOn(account, blocks, now) {
-  const held = account.auth_index === undefined ? [] : blocks[account.auth_index] ?? [];
-  return held.filter((block) => Date.parse(block.until) > Date.parse(now));
-}
-function blocksOf(account, blocks, now) {
-  return heldOn(account, blocks, now).filter((block) => !RATE_LIMITS.includes(block.reason) && !LOGINS.includes(block.reason));
-}
-var ACCOUNTS = "accounts";
-var rowKey = (account) => `account-${account.name}`;
-function troublesOf(status, blocks) {
-  const refused = status.accounts.filter((account) => account.refused !== undefined);
-  const signedOut = status.accounts.filter((account) => account.refused === undefined && account.signed_out);
-  const signingOut = status.accounts.filter((account) => account.refused === undefined && !account.signed_out && account.signs_out_at !== undefined).sort((a, b) => Date.parse(a.signs_out_at) - Date.parse(b.signs_out_at));
-  const blocked = status.accounts.filter((account) => account.refused === undefined && !account.signed_out && account.signs_out_at === undefined && blocksOf(account, blocks, status.now).length > 0);
-  return [
-    ...refused.length > 0 ? [{ text: `${plural(refused.length, "account")} refused`, key: rowKey(refused[0]) }] : [],
-    ...signedOut.length > 0 ? [{ text: `${plural(signedOut.length, "account")} signed out`, key: rowKey(signedOut[0]) }] : [],
-    ...signingOut.length > 0 ? [{ text: `${plural(signingOut.length, "account")} ${signingOut.length === 1 ? "signs" : "sign"} out in ${until(signingOut[0].signs_out_at, status.now)}`, key: rowKey(signingOut[0]) }] : [],
-    ...blocked.length > 0 ? [{ text: `${plural(blocked.length, "account")} blocked`, key: rowKey(blocked[0]) }] : [],
-    ...status.pool.limit_reached ? [{ text: "agent limit reached", key: ACCOUNTS }] : []
-  ];
-}
-var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-function clockOf(iso) {
-  const at = new Date(iso);
-  return [at.getHours(), at.getMinutes(), at.getSeconds()].map((part) => String(part).padStart(2, "0")).join(":");
-}
-function momentOf(iso, now) {
-  const at = new Date(iso);
-  const time = clockOf(iso).slice(0, 5);
-  return at.toDateString() === new Date(now).toDateString() ? time : `${MONTHS[at.getMonth()]} ${at.getDate()} ${time}`;
-}
-var FAMILIES = ["opus", "sonnet", "haiku", "fable"];
-function percent(fraction) {
-  return `${Math.round(fraction * 100)}%`;
-}
-function pace(ahead) {
-  const points = Math.round(Math.abs(ahead) * 100);
-  if (points === 0)
-    return "on pace";
-  return `${points}% ${ahead < 0 ? "under" : "over"} pace`;
-}
-function paceState(ahead) {
-  if (ahead > 0.25)
-    return "far-over";
-  if (ahead > 0.05)
-    return "over";
-  if (ahead < -0.05)
-    return "under";
-  return "on";
-}
-var NEARLY_EMPTY = 0.95;
-var WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-function evenOf(account, now) {
-  if (account.resets_at === undefined)
-    return;
-  return clamp(1 - (Date.parse(account.resets_at) - Date.parse(now)) / WEEK_MS);
-}
-function until(iso, now) {
-  if (iso === undefined)
-    return "unknown";
-  const minutes = Math.round((Date.parse(iso) - Date.parse(now)) / 60000);
-  if (minutes <= 0)
-    return "now";
-  if (minutes < 60)
-    return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24)
-    return withRest(`${hours}h`, minutes % 60, "m");
-  if (hours < 48)
-    return withRest("1d", hours % 24, "h");
-  return `${Math.round(minutes / (24 * 60))}d`;
-}
-function withRest(head, rest, unit) {
-  return rest === 0 ? head : `${head} ${rest}${unit}`;
-}
-function ago(iso, now) {
-  const passed = until(now, iso);
-  return passed === "now" ? "just now" : `${passed} ago`;
-}
-var BAR_WIDTH = 22;
-var CAP_LEFT = "";
-var CAP_RIGHT = "";
-function runsOf2(cells) {
-  return cells.reduce((runs, cell) => {
-    const last = runs.at(-1);
-    if (last !== undefined && last.color === cell.color && last.background === cell.background && last.isDim === cell.isDim)
-      runs[runs.length - 1] = { ...last, text: last.text + cell.text };
-    else
-      runs.push(cell);
-    return runs;
-  }, []);
-}
-var GLIDE = 0.18;
-var FRAME_MS = 33;
-var LINE = "line";
-var POOL = "pool";
-var claudeKey = (account) => `claude:${account.name}`;
-var codexKey = (account) => `codex:${account.name}`;
-function paceOf(account, now) {
-  return account.empty ? account.used : evenOf(account, now) ?? account.used;
-}
-function barsOf(status) {
-  const pool = { used: status.pool.used, pace: status.pool.even };
-  const bars = { [LINE]: pool, [POOL]: pool };
-  for (const account of status.accounts)
-    if (account.known)
-      bars[claudeKey(account)] = { used: account.used, pace: paceOf(account, status.now) };
-  for (const account of status.codex)
-    if (account.known)
-      bars[codexKey(account)] = { used: account.used, pace: paceOf(account, status.now) };
-  return bars;
-}
-function glide(shown, target) {
-  const step = (from, to) => Math.abs(to - from) < 0.0005 ? to : from + (to - from) * GLIDE;
-  return { used: step(shown.used, target.used), pace: step(shown.pace, target.pace) };
-}
-function clamp(fraction) {
-  return Math.min(1, Math.max(0, fraction));
-}
-function agentsOf(account) {
-  return FAMILIES.reduce((sum, family) => sum + (account.agents[family] ?? 0), 0);
-}
-function plural(count, word) {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
 
-// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-oneclaude-N8YpkF/release/src/components/pool-bar.tsx
-var STEPS = BAR_WIDTH * 8;
-var stepped = (share) => Math.round(share * STEPS) / STEPS;
-function steppedBar(shown) {
-  const used = stepped(shown.used);
-  return { used: used >= NEARLY_EMPTY === shown.used >= NEARLY_EMPTY ? used : shown.used, pace: stepped(shown.pace) };
-}
-function poolBar(shown) {
-  const used = stepped(shown.used);
-  const pace = stepped(shown.pace);
-  const isNearlyEmpty = shown.used >= NEARLY_EMPTY;
-  const over = Math.max(0, used - pace) * 100;
-  return /* @__PURE__ */ h(Progress, {
-    width: BAR_WIDTH,
-    buffer: pace * 100,
-    sections: [{ value: Math.min(used, pace) * 100, tone: isNearlyEmpty ? "critical" : "neutral" }, isNearlyEmpty ? { value: over, color: "diffRemoved" } : { value: over, tone: "warning" }]
-  });
-}
-function drawCells(cells) {
-  return cells.map((cell) => /* @__PURE__ */ h(Text, {
-    color: cell.color,
-    backgroundColor: cell.background,
-    dimColor: cell.isDim
-  }, cell.text));
-}
-
-// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-oneclaude-N8YpkF/release/src/components/pool-line.tsx
-var PACE_COLORS = {
-  on: undefined,
-  under: "success",
-  over: "claude",
-  "far-over": "error"
-};
-function factText(facts) {
-  return facts.map((fact) => typeof fact === "string" ? fact : pace(fact.ahead)).join(" · ");
-}
-function Facts({ facts, color, wrap = "wrap" }) {
-  const draw = (fact) => {
-    if (typeof fact === "string")
-      return fact;
-    const paceColor = PACE_COLORS[paceState(fact.ahead)];
-    return paceColor === undefined ? pace(fact.ahead) : /* @__PURE__ */ h(Text, {
-      color: paceColor,
-      dimColor: false
-    }, pace(fact.ahead));
-  };
-  if (wrap === "wrap") {
-    return /* @__PURE__ */ h(Box, {
-      flexWrap: "wrap",
-      columnGap: 1
-    }, facts.map((fact, index) => /* @__PURE__ */ h(Box, {
-      flexShrink: 0
-    }, /* @__PURE__ */ h(Text, {
-      color,
-      dimColor: color === undefined
-    }, index === 0 ? [draw(fact)] : ["· ", draw(fact)]))));
-  }
-  const parts = facts.flatMap((fact, index) => index === 0 ? [draw(fact)] : [" · ", draw(fact)]);
-  return /* @__PURE__ */ h(Text, {
-    color,
-    dimColor: color === undefined,
-    wrap
-  }, parts);
-}
-function shownAhead(ahead) {
-  const points = Math.round(ahead * 100) / 100;
-  return paceState(points) === paceState(ahead) ? points : ahead;
-}
-function lineOf(reading, problem, shown, now = reading?.status.now) {
-  if (reading === null || now === undefined)
-    return { kind: "waiting", problem };
-  const status = { ...reading.status, now };
-  const { pool } = status;
-  const facts = pool.known === 0 ? ["reading accounts", plural(pool.agents, "agent")] : [
-    percent(pool.used),
-    ...pool.pace === undefined ? [] : [{ ahead: shownAhead(pool.pace) }],
-    ...pool.next_refill === undefined ? [] : [`next refill in ${until(pool.next_refill, now)}`],
-    plural(pool.agents, "agent")
-  ];
-  return {
-    kind: "pool",
-    bar: steppedBar(shown ?? { used: pool.used, pace: pool.even }),
-    facts,
-    ...problem === null ? {} : { warning: warningOf(problem, status) },
-    troubles: troublesOf(status, reading.blocks).map(({ key, text }) => ({ key, text }))
-  };
-}
-function PoolLine({ line, isOpen, onToggle, onTrouble }) {
-  if (line.kind === "waiting")
-    return line.problem === null ? /* @__PURE__ */ h(Text, {
-      dimColor: true
-    }, "oneclaude: reading the pool") : /* @__PURE__ */ h(Text, {
-      color: "warning"
-    }, `oneclaude: ${PROBLEMS[line.problem]}`);
-  return /* @__PURE__ */ h(Box, {
-    gap: 2
-  }, /* @__PURE__ */ h(Box, {
-    flexShrink: 0
-  }, poolBar(line.bar)), /* @__PURE__ */ h(Box, {
-    gap: 1
-  }, /* @__PURE__ */ h(Facts, {
-    facts: line.facts,
-    wrap: "truncate-end"
-  }), line.warning === undefined ? null : /* @__PURE__ */ h(Box, {
-    flexShrink: 0
-  }, /* @__PURE__ */ h(Text, {
-    color: "warning"
-  }, `· ${line.warning}`)), line.troubles.map((trouble) => /* @__PURE__ */ h(Box, {
-    flexShrink: 0
-  }, /* @__PURE__ */ h(Button, {
-    key: `trouble-${trouble.key}`,
-    plain: true,
-    onPress: () => onTrouble(trouble.key)
-  }, /* @__PURE__ */ h(Text, {
-    color: "warning"
-  }, `· ${trouble.text}`)))), /* @__PURE__ */ h(Box, {
-    flexShrink: 0
-  }, /* @__PURE__ */ h(Button, {
-    key: "accounts",
-    dimColor: true,
-    onPress: onToggle,
-    label: isOpen ? "-" : "+"
-  }))));
-}
-
-// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-oneclaude-N8YpkF/release/src/components/weekly-resets.tsx
-var DAYS = 8;
-var HOUR_MS = 60 * 60 * 1000;
-var DAY_MS = 24 * HOUR_MS;
-var WEEK_MS2 = 7 * DAY_MS;
-var GAP = 2;
-var MOST_CELLS = 8;
-var FEWEST_CELLS = 4;
-var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-var NOW_LINE = "│";
-var NOW_COLOR = "text";
-function calendarOf(accounts, now, room) {
-  const at = Date.parse(now);
-  const offset = offsetOf(now);
-  const start = at + offset - (at + offset) % DAY_MS - DAY_MS - offset;
-  const read = accounts.flatMap((account) => account.known && account.resets_at !== undefined ? [{ account, resets: Date.parse(account.resets_at) }] : []).sort((a, b) => a.resets - b.resets).map(({ account, resets }) => {
-    const left = until(account.resets_at, now);
-    return { account, resets, reset: left === "now" ? left : `in ${left}`, remaining: account.empty ? "empty" : `${percent(1 - account.used)} left` };
-  });
-  const resetWidth = Math.max(0, ...read.map(({ reset }) => reset.length));
-  const label = resetWidth + GAP + Math.max(0, ...read.map(({ remaining }) => remaining.length));
-  const perDay = Math.min(MOST_CELLS, Math.max(FEWEST_CELLS, Math.floor((room - GAP - label) / DAYS)));
-  const cellAt = (time) => (time - start) / DAY_MS * perDay;
-  const nowCell = Math.floor(cellAt(at));
-  const days = Array.from({ length: DAYS }, (_, day) => {
-    const date = new Date(start + offset + day * DAY_MS);
-    const name = WEEKDAYS[date.getUTCDay()];
-    return (perDay > `${name} 00`.length ? `${name} ${date.getUTCDate()}` : name).padEnd(perDay);
-  });
-  return {
-    days: days.join("").trimEnd(),
-    now: nowCell,
-    lanes: read.map(({ account, resets, reset, remaining }) => {
-      const isNearlyEmpty = account.empty || account.used >= NEARLY_EMPTY;
-      const opened = resets - WEEK_MS2;
-      const open = edgeOf(Math.round(cellAt(opened)), nowCell);
-      const close = edgeOf(Math.round(cellAt(resets)), nowCell);
-      const runsOut = account.empty ? at : runsOutAt(account.used, opened, at);
-      const out = Math.min(close, Math.max(nowCell + 1, Math.round(cellAt(runsOut))));
-      return { name: account.name, cells: weekOf({ open, out, close }, nowCell, DAYS * perDay, isNearlyEmpty), reset: reset.padEnd(resetWidth), remaining, isNearlyEmpty };
-    })
-  };
-}
-function edgeOf(cell, nowCell) {
-  return cell > nowCell ? Math.max(cell, nowCell + 2) : Math.min(cell, nowCell - 1);
-}
-function runsOutAt(used, opened, now) {
-  const pace = used / Math.max(now - opened, HOUR_MS);
-  return pace === 0 ? Infinity : now + (1 - used) / pace;
-}
-function weekOf({ open, out, close }, nowCell, cells, isNearlyEmpty) {
-  return runsOf2(Array.from({ length: cells }, (_, cell) => {
-    if (cell < open || cell >= close)
-      return { text: "╌", color: "inactive", isDim: true };
-    const color = cell < nowCell ? "subtle" : isNearlyEmpty ? "error" : "inactive";
-    if (cell === nowCell)
-      return { text: NOW_LINE, color: NOW_COLOR, background: color };
-    const text = cell === open && cell > 0 ? CAP_LEFT : cell === close - 1 && close < cells ? CAP_RIGHT : "█";
-    return cell >= out ? { text, color, isDim: true } : { text, color };
-  }));
-}
-function offsetOf(iso) {
-  const match = /([+-])(\d\d):(\d\d)$/.exec(iso);
-  if (match === null)
-    return 0;
-  const minutes = Number(match[2]) * 60 + Number(match[3]);
-  return (match[1] === "-" ? -minutes : minutes) * 60000;
-}
-function WeeklyResets({ calendar, width }) {
-  const gap = " ".repeat(GAP);
-  const indent = " ".repeat(width + GAP);
-  const line = /* @__PURE__ */ h(Text, {
-    color: NOW_COLOR
-  }, `${indent}${" ".repeat(calendar.now)}${NOW_LINE}`);
-  return /* @__PURE__ */ h(Box, {
-    flexDirection: "column"
-  }, /* @__PURE__ */ h(Text, {
-    dimColor: true
-  }, `${indent}${calendar.days}`), calendar.lanes.flatMap((lane) => [
-    line,
-    /* @__PURE__ */ h(Text, null, `${lane.name.padEnd(width)}${gap}`, drawCells(lane.cells), /* @__PURE__ */ h(Text, {
-      color: lane.isNearlyEmpty ? "error" : undefined
-    }, `${gap}${lane.reset}${gap}`, /* @__PURE__ */ h(Text, {
-      dimColor: !lane.isNearlyEmpty
-    }, lane.remaining)))
-  ]));
-}
-
-// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-oneclaude-N8YpkF/release/src/usage.ts
-var PERIODS = [["quarter", "90 days"], ["month", "30 days"], ["week", "7 days"], ["yesterday", "Yesterday"], ["today", "Today"]];
-var BREAKDOWNS = [["account", "Account"], ["model", "Model"], ["agent", "Agent"], ["project", "Project"], ["time", "Time"]];
-var UNITS = [["cost", "Cost"], ["tokens", "Tokens"]];
-async function readUsage(pool, period, by, units) {
-  const response = await http.fetch(`${usageUrl(pool)}?period=${period}&by=${by}&units=${units}`).catch(() => {
-    return;
-  });
-  if (response === undefined || !response.ok)
-    return null;
-  try {
-    const table = JSON.parse(response.text);
-    return Array.isArray(table.rows) && Array.isArray(table.days) ? table : null;
-  } catch {
-    return null;
-  }
-}
-var KINDS = ["input", "output", "cache_write", "cache_read"];
-var KIND_TITLES = { input: "Input", output: "Output", cache_write: "Cache write", cache_read: "Cache read" };
-var COLD = 0.9;
-function totalOf(row, units) {
-  const counted = units === "cost" ? row.cost : row.tokens;
-  return KINDS.reduce((total, kind) => total + counted[kind], 0);
-}
-function cachedOf(tokens) {
-  const input = tokens.input + tokens.cache_write + tokens.cache_read;
-  return input === 0 ? undefined : tokens.cache_read / input;
-}
-function dayLabel(day) {
-  const [, month, date] = day.split("-").map(Number);
-  return `${MONTHS[(month ?? 1) - 1]} ${date}`;
-}
-function money(dollars) {
-  if (dollars < 0.005)
-    return "$0";
-  if (dollars < 1)
-    return `$${dollars.toFixed(2)}`;
-  return `$${Math.round(dollars).toLocaleString("en-US")}`;
-}
-var COUNT = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
-function tokenCount(count) {
-  return COUNT.format(count);
-}
-function amount(value, units) {
-  return units === "cost" ? money(value) : tokenCount(value);
-}
-var GUTTER = "   ";
-function usageLayout(table, units, isWide) {
-  const grand = totalOf(table.total, units);
-  const columns = [
-    ...isWide ? KINDS.map((kind) => [KIND_TITLES[kind], (row) => amount((units === "cost" ? row.cost : row.tokens)[kind], units)]) : [],
-    ["Cached", (row) => {
-      const cached = cachedOf(row.tokens);
-      return cached === undefined ? "" : percent(cached);
-    }],
-    ["Share", (row) => row === table.total ? "" : grand === 0 ? "0%" : percent(totalOf(row, units) / grand)],
-    ["Total", (row) => amount(totalOf(row, units), units)]
-  ];
-  const all = [...table.rows, table.total];
-  const labelWidth = Math.max(...all.map((row) => row.label.length));
-  const widths = columns.map(([title, cell]) => Math.max(title.length, ...all.map((row) => cell(row).length)));
-  const line = (label, cells, cold) => ({
-    cells: [label.padEnd(labelWidth), ...cells.map((cell, index) => cell.padStart(widths[index] ?? 0))],
-    cold
-  });
-  const rowLine = (row) => {
-    const cached = cachedOf(row.tokens);
-    return line(row.label, columns.map(([, cell]) => cell(row)), cached !== undefined && cached < COLD);
-  };
-  const header = line("", columns.map(([title]) => title), false);
-  return { header, rows: table.rows.map(rowLine), total: rowLine(table.total), width: header.cells.join(GUTTER).length };
-}
-var CHART_ROWS = 4;
-var RISERS = ["", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-function dailyChart(table, units) {
-  const totals = table.days.map((day) => day.rows.length === 0 ? undefined : day.rows.reduce((sum, row) => sum + totalOf(row, units), 0));
-  const peak = Math.max(0, ...totals.map((total) => total ?? 0));
-  const eighths = totals.map((total) => total === undefined ? undefined : peak === 0 ? 0 : Math.max(total > 0 ? 1 : 0, Math.round(total / peak * CHART_ROWS * 8)));
-  const rows = Array.from({ length: CHART_ROWS }, (_, fromTop) => {
-    const floor = (CHART_ROWS - 1 - fromTop) * 8;
-    return eighths.map((height) => {
-      if (height === undefined)
-        return fromTop === CHART_ROWS - 1 ? "·" : " ";
-      return RISERS[Math.min(8, Math.max(0, height - floor))] || " ";
-    });
-  });
-  return { peak: amount(peak, units), rows, first: dayLabel(table.days[0]?.day ?? table.today), last: dayLabel(table.days.at(-1)?.day ?? table.today) };
-}
-async function optimizePrompt(pool) {
-  const [agents, projects, models] = await Promise.all(["agent", "project", "model"].map((by) => readUsage(pool, "month", by, "cost")));
-  if (!agents || !projects || !models)
-    throw new Error("oneclaude could not read the usage");
-  const lines = (table) => table.rows.filter((row) => totalOf(row, "cost") > 0).slice(0, 12).map((row) => {
-    const cached = cachedOf(row.tokens);
-    return `- ${row.label}: ${money(totalOf(row, "cost"))} (cache writes ${money(row.cost.cache_write)}, cache reads ${money(row.cost.cache_read)}, output ${money(row.cost.output)}, input ${money(row.cost.input)}), ${tokenCount(totalOf(row, "tokens"))} tokens${cached === undefined ? "" : `, ${percent(cached)} from cache`}`;
-  });
-  return [
-    "Optimize my Claude usage: find where it can cost less without losing quality. These are oneclaude's numbers for the last 30 days, at API list prices.",
-    "",
-    'By agent type ("Main sessions" are the sessions I talk to):',
-    ...lines(agents),
-    "",
-    "By project:",
-    ...lines(projects),
-    "",
-    "By model:",
-    ...lines(models),
-    "",
-    `Any period and breakdown: ${usageUrl(pool)}?period=month&by=agent (period quarter, month, week, yesterday or today; by account, model, agent, project or time).`,
-    "",
-    "Read the agent definitions, Skills and settings behind the most expensive rows, find what drives their cache writes and their output, and propose changes ranked by what each would save per day. Change nothing until I approve."
-  ].join(`
-`);
-}
-
-// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-oneclaude-N8YpkF/release/src/views/accounts.tsx
-var COMBINED = "Combined usage";
-var GAP2 = 2;
-var INSET = 3;
-var CONTROL = 7;
-async function showUsage(mod, change = {}) {
-  const view = { ...mod.state.memory.usage, ...change };
-  mod.state.memory.usage = view;
-  const table = await readUsage(mod.state.memory.pool, view.period, view.by, view.units);
-  const { period, by, units } = mod.state.memory.usage;
-  if (table !== null && period === view.period && by === view.by && units === view.units)
-    mod.state.memory.table = table;
-}
-var LOG_SHOWN = 10;
-var accountsView = {
-  id: "accounts",
-  title: "Accounts",
-  render: (mod, { columns }) => {
-    const { reading, problem } = mod.state.memory;
-    if (reading === null)
-      return problem === null ? /* @__PURE__ */ h(Text, {
-        dimColor: true
-      }, "Reading your accounts") : /* @__PURE__ */ h(Text, {
-        color: "warning"
-      }, `oneclaude: ${PROBLEMS[problem]}`);
-    const { status, blocks } = reading;
-    const shown = mod.state.memory.shown;
-    const combined = combinedRow(status, shown[POOL]);
-    const claude = status.accounts.map((account) => claudeRow(mod, account, blocks, status.now, shown[claudeKey(account)]));
-    const codex = status.codex.map((account) => codexRow(account, status.now, shown[codexKey(account)]));
-    const rows = [combined, ...claude, ...codex];
-    const width = Math.max(...rows.map((row) => row.name.length));
-    const isNarrow = rows.some((row) => INSET * 2 + width + GAP2 + BAR_WIDTH + GAP2 + factText(row.facts).length > columns);
-    const draw = (row) => /* @__PURE__ */ h(RowView, {
-      row,
-      width,
-      isNarrow
-    });
-    return /* @__PURE__ */ h(Box, {
-      flexDirection: "column",
-      gap: 1,
-      paddingX: 1
-    }, problem === null ? null : /* @__PURE__ */ h(Box, {
-      paddingX: 2
-    }, /* @__PURE__ */ h(Text, {
-      color: "warning"
-    }, warningOf(problem, status))), /* @__PURE__ */ h(Box, {
-      borderStyle: "round",
-      borderDimColor: true,
-      paddingX: 1,
-      flexDirection: "column"
-    }, draw(combined)), /* @__PURE__ */ h(Section, {
-      key: ACCOUNTS,
-      title: "Claude accounts"
-    }, claude.map(draw)), codex.length > 0 ? /* @__PURE__ */ h(Section, {
-      title: "Codex accounts"
-    }, codex.map(draw)) : null, /* @__PURE__ */ h(ResetsSection, {
-      accounts: status.accounts,
-      now: status.now,
-      width,
-      columns: columns - INSET * 2
-    }), /* @__PURE__ */ h(UsageSection, {
-      mod,
-      table: mod.state.memory.table,
-      view: mod.state.memory.usage,
-      columns: columns - INSET * 2
-    }), mod.state.memory.table === null ? null : /* @__PURE__ */ h(ChartSection, {
-      table: mod.state.memory.table,
-      view: mod.state.memory.usage
-    }), status.log.length === 0 ? null : /* @__PURE__ */ h(LogSection, {
-      log: status.log
-    }), /* @__PURE__ */ h(Box, {
-      paddingX: 2,
-      gap: 2
-    }, /* @__PURE__ */ h(Button, {
-      key: "open-dashboard",
-      dimColor: true,
-      onPress: () => void openPanel(mod, DASHBOARD),
-      label: "Open dashboard"
-    }), /* @__PURE__ */ h(Button, {
-      key: "add-account",
-      dimColor: true,
-      onPress: () => void openPanel(mod, SIGN_IN),
-      label: "Add account"
-    })));
-  }
-};
-function Section({ key, title, children }) {
-  return /* @__PURE__ */ h(Box, {
-    key,
-    flexDirection: "column",
-    gap: 1,
-    paddingX: 2
-  }, /* @__PURE__ */ h(Text, {
-    bold: true
-  }, title), /* @__PURE__ */ h(Box, {
-    flexDirection: "column",
-    gap: 1
-  }, children));
-}
-function ResetsSection({ accounts, now, width, columns }) {
-  const calendar = calendarOf(accounts, now, columns - width - GAP2);
-  if (calendar.lanes.length === 0)
-    return null;
-  return /* @__PURE__ */ h(Section, {
-    title: "Weekly resets"
-  }, [/* @__PURE__ */ h(WeeklyResets, {
-    calendar,
-    width
-  })]);
-}
-function RowView({ row, width, isNarrow }) {
-  return /* @__PURE__ */ h(Box, {
-    key: row.key,
-    gap: GAP2
-  }, /* @__PURE__ */ h(Box, {
-    flexShrink: 0,
-    minWidth: width
-  }, /* @__PURE__ */ h(Text, null, row.name)), /* @__PURE__ */ h(Box, {
-    flexDirection: "column",
-    flexGrow: 1,
-    minWidth: 0
-  }, rowBody(row, isNarrow)));
-}
-function rowBody(row, isNarrow) {
-  return [...rowLines(row, isNarrow), ...row.reset === undefined ? [] : [row.reset]];
-}
-function rowLines(row, isNarrow) {
-  if (row.shown === undefined) {
-    return [
-      /* @__PURE__ */ h(Box, {
-        gap: GAP2
-      }, row.facts.length === 0 ? null : /* @__PURE__ */ h(Facts, {
-        facts: row.facts,
-        color: row.color
-      }), row.trouble ?? null)
-    ];
-  }
-  const bar = /* @__PURE__ */ h(Box, {
-    flexShrink: 0
-  }, poolBar(row.shown));
-  const [first, ...rest] = row.facts;
-  const lines = isNarrow ? [/* @__PURE__ */ h(Box, {
-    gap: GAP2
-  }, bar, /* @__PURE__ */ h(Facts, {
-    facts: first === undefined ? [] : [first],
-    color: row.color
-  })), /* @__PURE__ */ h(Facts, {
-    facts: rest,
-    color: row.color
-  })] : [/* @__PURE__ */ h(Box, {
-    gap: GAP2
-  }, bar, /* @__PURE__ */ h(Facts, {
-    facts: row.facts,
-    color: row.color
-  }))];
-  return row.trouble === undefined ? lines : [...lines, row.trouble];
-}
-function combinedRow(status, shown) {
-  const { pool, now } = status;
-  const unread = pool.accounts - pool.known;
-  return {
-    name: COMBINED,
-    shown: shown ?? { used: pool.used, pace: pool.even },
-    facts: [
-      percent(pool.used),
-      ...pool.pace === undefined ? [] : [{ ahead: pool.pace }],
-      ...pool.next_refill === undefined ? [] : [`next refill in ${until(pool.next_refill, now)} frees ${percent(pool.refill_gain)}`],
-      plural(pool.agents, "agent"),
-      ...unread > 0 ? [`${plural(unread, "account")} not read yet`] : []
-    ]
-  };
-}
-function claudeRow(mod, account, blocks, now, shown) {
-  const key = rowKey(account);
-  const signIn = /* @__PURE__ */ h(Button, {
-    key: `sign-in-${account.name}`,
-    dimColor: true,
-    onPress: () => void openPanel(mod, SIGN_IN),
-    label: "Sign in"
-  });
-  if (account.refused !== undefined) {
-    return { key, name: account.name, facts: [], trouble: /* @__PURE__ */ h(TroubleView, {
-      text: "refused"
-    }, /* @__PURE__ */ h(RetryButton, {
-      mod,
-      account
-    })) };
-  }
-  if (account.signed_out) {
-    return { key, name: account.name, facts: [], trouble: /* @__PURE__ */ h(TroubleView, {
-      text: "signed out"
-    }, signIn) };
-  }
-  const last = blocksOf(account, blocks, now).map((block) => block.until).sort().at(-1);
-  const trouble = account.signs_out_at !== undefined ? /* @__PURE__ */ h(TroubleView, {
-    text: `signs out at ${momentOf(account.signs_out_at, now)}`
-  }, signIn) : last !== undefined ? /* @__PURE__ */ h(TroubleView, {
-    text: `blocked until ${momentOf(last, now)}`
-  }, /* @__PURE__ */ h(RetryButton, {
-    mod,
-    account
-  })) : undefined;
-  const reset = account.reset === undefined ? undefined : /* @__PURE__ */ h(ResetView, {
-    mod,
-    account,
-    now
-  });
-  if (!account.known)
-    return { key, name: account.name, facts: ["not read yet"], trouble, reset };
-  const agents = FAMILIES.filter((family) => (account.agents[family] ?? 0) > 0).map((family) => `${account.agents[family]} ${family}`);
-  return {
-    key,
-    name: account.name,
-    shown: shown ?? { used: account.used, pace: paceOf(account, now) },
-    color: account.empty ? "error" : undefined,
-    facts: [
-      ...usageFacts(account, now),
-      ...account.throttled_at === undefined ? [] : [`throttled ${ago(account.throttled_at, now)}`],
-      agentsOf(account) === 0 ? "idle" : agents.join(", "),
-      ...account.projected ? ["refilled since its last reading"] : []
-    ],
-    trouble,
-    reset
-  };
-}
-function TroubleView({ text, children }) {
-  return /* @__PURE__ */ h(Box, {
-    gap: 2
-  }, /* @__PURE__ */ h(Text, {
-    color: "warning"
-  }, text), children);
-}
-function RetryButton({ mod, account }) {
-  const press = async () => {
-    const failure = await retry(mod, account);
-    if (failure !== undefined)
-      mod.toast.error(`Could not clear ${account.name}'s blocks`, { description: failure });
-  };
-  return /* @__PURE__ */ h(Button, {
-    key: `retry-${account.name}`,
-    dimColor: true,
-    onPress: press,
-    label: "Retry"
-  });
-}
-function ResetView({ mod, account, now }) {
-  const offer = account.reset;
-  const keep = () => {
-    mod.state.memory.resetting = null;
-  };
-  if (mod.state.memory.resetting !== account.name) {
-    return /* @__PURE__ */ h(Box, {
-      gap: 2
-    }, /* @__PURE__ */ h(Text, {
-      dimColor: true
-    }, `${plural(offer.left, "reset")} until ${momentOf(offer.expires, now)}`), /* @__PURE__ */ h(Button, {
-      key: `reset-${account.name}`,
-      dimColor: true,
-      onPress: () => {
-        mod.state.memory.resetting = account.name;
-      },
-      label: "Reset"
-    }));
-  }
-  const press = async () => {
-    keep();
-    const failure = await reset(mod, account);
-    if (failure !== undefined)
-      mod.toast.error(`Could not reset ${account.name}'s week`, { description: failure });
-  };
-  return /* @__PURE__ */ h(Box, {
-    flexDirection: "column"
-  }, /* @__PURE__ */ h(Text, {
-    bold: true,
-    wrap: "wrap"
-  }, `Use ${offer.label} on ${account.name}?`), /* @__PURE__ */ h(Text, {
-    dimColor: true,
-    wrap: "wrap"
-  }, `It refills ${account.name}'s week now. ${plural(offer.left, "reset")} left.`), /* @__PURE__ */ h(Box, {
-    gap: 2
-  }, /* @__PURE__ */ h(Button, {
-    key: `reset-confirm-${account.name}`,
-    variant: "primary",
-    onPress: press,
-    label: "Reset"
-  }), /* @__PURE__ */ h(Button, {
-    key: `reset-keep-${account.name}`,
-    dimColor: true,
-    onPress: keep,
-    label: "Keep it"
-  })));
-}
-function codexRow(account, now, shown) {
-  if (!account.known)
-    return { name: account.name, facts: ["not read yet"] };
-  return {
-    name: account.name,
-    shown: shown ?? { used: account.used, pace: paceOf(account, now) },
-    color: account.empty ? "error" : undefined,
-    facts: [
-      ...usageFacts(account, now),
-      ...account.projected ? ["refilled since its last reading"] : []
-    ]
-  };
-}
-function usageFacts(account, now) {
-  const even = evenOf(account, now);
-  return [
-    account.empty ? "empty" : percent(account.used),
-    ...account.empty || even === undefined ? [] : [{ ahead: account.used - even }],
-    `refills in ${until(account.resets_at, now)}`
-  ];
-}
-function Choices({ name, choices, chosen, onChoose }) {
-  return /* @__PURE__ */ h(Box, {
-    gap: 1
-  }, /* @__PURE__ */ h(Box, {
-    flexShrink: 0,
-    minWidth: CONTROL
-  }, /* @__PURE__ */ h(Text, {
-    dimColor: true
-  }, name)), /* @__PURE__ */ h(Tabs, {
-    tabs: choices.map(([key, label]) => ({ key, label })),
-    selected: chosen,
-    onSelect: (key) => onChoose(key)
-  }));
-}
-function TableRow({ line, isHeader = false, isTotal = false }) {
-  const last = line.cells.length - 1;
-  const cached = last - 2;
-  const cells = line.cells.map((cell, index) => {
-    const text = index === 0 ? cell : `${GUTTER}${cell}`;
-    if (isHeader)
-      return text;
-    if (index === last)
-      return /* @__PURE__ */ h(Text, {
-        color: "claude"
-      }, text);
-    if (index === cached && line.cold)
-      return /* @__PURE__ */ h(Text, {
-        color: "warning"
-      }, text);
-    return text;
-  });
-  return /* @__PURE__ */ h(Text, {
-    dimColor: isHeader,
-    bold: isTotal
-  }, cells);
-}
-function UsageSection({ mod, table, view, columns }) {
-  if (table === null)
-    return /* @__PURE__ */ h(Section, {
-      title: "Usage"
-    }, [/* @__PURE__ */ h(Text, {
-      dimColor: true
-    }, "Reading the request log")]);
-  const wide = usageLayout(table, view.units, true);
-  const layout = wide.width <= columns ? wide : usageLayout(table, view.units, false);
-  const isUnrecorded = (view.by === "agent" || view.by === "project") && table.rows.some((row) => row.key === "");
-  return /* @__PURE__ */ h(Section, {
-    key: "usage",
-    title: "Usage"
-  }, [
-    /* @__PURE__ */ h(Box, {
-      flexDirection: "column"
-    }, /* @__PURE__ */ h(Choices, {
-      name: "Period",
-      choices: PERIODS,
-      chosen: view.period,
-      onChoose: (period) => void showUsage(mod, { period })
-    }), /* @__PURE__ */ h(Choices, {
-      name: "By",
-      choices: BREAKDOWNS,
-      chosen: view.by,
-      onChoose: (by) => void showUsage(mod, { by })
-    }), /* @__PURE__ */ h(Choices, {
-      name: "Show",
-      choices: UNITS,
-      chosen: view.units,
-      onChoose: (units) => void showUsage(mod, { units })
-    })),
-    /* @__PURE__ */ h(Box, {
-      flexDirection: "column"
-    }, /* @__PURE__ */ h(TableRow, {
-      line: layout.header,
-      isHeader: true
-    }), layout.rows.map((line) => /* @__PURE__ */ h(TableRow, {
-      line
-    })), /* @__PURE__ */ h(TableRow, {
-      line: layout.total,
-      isTotal: true
-    })),
-    ...isUnrecorded ? [/* @__PURE__ */ h(Text, {
-      dimColor: true,
-      wrap: "wrap"
-    }, "Not recorded: requests from before oneclaude recorded agent types and projects, and from conversations whose record never reached the pool.")] : [],
-    /* @__PURE__ */ h(Optimize, {
-      mod
-    })
-  ]);
-}
-function Optimize({ mod }) {
-  if (!mod.state.memory.isConfirming) {
-    return /* @__PURE__ */ h(Box, null, /* @__PURE__ */ h(Button, {
-      key: "optimize",
-      dimColor: true,
-      onPress: () => {
-        mod.state.memory.isConfirming = true;
-      },
-      label: "Optimize usage"
-    }));
-  }
-  const send = async () => {
-    const text = await optimizePrompt(mod.state.memory.pool).catch(() => {
-      return;
-    });
-    mod.state.memory.isConfirming = false;
-    if (text === undefined) {
-      mod.toast.error("oneclaude could not read the usage, so nothing was sent");
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-dO1HM2/release/src/retry.ts
+var RETRY_MS = [1000, 2000, 4000, 8000, 16000];
+function retryOf(mod, again) {
+  let failures = 0;
+  let wait;
+  return (isDone) => {
+    wait?.stop();
+    wait = undefined;
+    if (isDone) {
+      failures = 0;
       return;
     }
-    await sessions.current.send({ type: Prompt, text });
+    wait = mod.after(RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)], again);
   };
-  return /* @__PURE__ */ h(Box, {
-    flexDirection: "column"
-  }, /* @__PURE__ */ h(Text, {
-    bold: true
-  }, "Ask your agent to optimize your usage?"), /* @__PURE__ */ h(Text, {
-    dimColor: true,
-    wrap: "wrap"
-  }, "We'll send it your last 30 days of usage, by agent, project and model."), /* @__PURE__ */ h(Box, {
-    gap: 2
-  }, /* @__PURE__ */ h(Button, {
-    key: "optimize-send",
-    variant: "primary",
-    onPress: send,
-    label: "Ask your agent"
-  }), /* @__PURE__ */ h(Button, {
-    key: "optimize-cancel",
-    dimColor: true,
-    onPress: () => {
-      mod.state.memory.isConfirming = false;
-    },
-    label: "Cancel"
-  })));
-}
-function ChartSection({ table, view }) {
-  const chart = dailyChart(table, view.units);
-  const pad = " ".repeat(chart.peak.length);
-  const span = chart.rows[0].length * 2 - 1;
-  return /* @__PURE__ */ h(Section, {
-    title: "Usage per day, last 30 days"
-  }, [
-    /* @__PURE__ */ h(Box, {
-      flexDirection: "column"
-    }, chart.rows.map((cells, index) => /* @__PURE__ */ h(Text, null, /* @__PURE__ */ h(Text, {
-      dimColor: true
-    }, index === 0 ? chart.peak : pad), GUTTER, cells.map((cell, day) => {
-      const text = day === 0 ? cell : ` ${cell}`;
-      if (cell === "·")
-        return /* @__PURE__ */ h(Text, {
-          dimColor: true
-        }, text);
-      return cell === " " ? text : /* @__PURE__ */ h(Text, {
-        color: "claude"
-      }, text);
-    }))), /* @__PURE__ */ h(Text, {
-      dimColor: true
-    }, `${pad}${GUTTER}${chart.first}${chart.last.padStart(span - chart.first.length)}`))
-  ]);
-}
-function LogSection({ log }) {
-  const shown = [...log].reverse().slice(0, LOG_SHOWN);
-  return /* @__PURE__ */ h(Section, {
-    key: "log",
-    title: "Log"
-  }, [
-    /* @__PURE__ */ h(Box, {
-      flexDirection: "column"
-    }, shown.map((entry) => /* @__PURE__ */ h(Box, {
-      gap: 2
-    }, /* @__PURE__ */ h(Box, {
-      flexShrink: 0
-    }, /* @__PURE__ */ h(Text, {
-      dimColor: true
-    }, clockOf(entry.at))), /* @__PURE__ */ h(Box, {
-      flexShrink: 0
-    }, /* @__PURE__ */ h(Text, {
-      color: entry.level === "WARN" ? "warning" : undefined,
-      dimColor: entry.level === "INFO"
-    }, entry.level)), /* @__PURE__ */ h(Text, {
-      wrap: "wrap"
-    }, entry.text))), log.length > LOG_SHOWN ? /* @__PURE__ */ h(Text, {
-      dimColor: true
-    }, `${plural(log.length - LOG_SHOWN, "earlier line")} on the dashboard`) : null)
-  ]);
 }
 
-// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-oneclaude-N8YpkF/release/src/record.ts
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-dO1HM2/release/src/record.ts
 function checked(input) {
   const { name, url, interface: provided, metadata, responses, timeoutSeconds, failOpen, observabilityMode } = input;
   if (typeof name !== "string" || name === "")
@@ -9297,7 +8153,7 @@ function recordOf2(mod, changed) {
   const post = async (session, wanted) => {
     const pool = await poolOf();
     if (sessions.current.id !== session)
-      return;
+      return true;
     mod.state.memory.pool = pool;
     if (mod.state.session.taken !== null && mod.state.session.taken.pool !== pool)
       take(null);
@@ -9314,7 +8170,7 @@ function recordOf2(mod, changed) {
         return;
       const response = await manage(mod, key, "/plugins/oneclaude/session", { method: "POST", body });
       if (response !== undefined && !response.ok)
-        mod.log(`the pool refused the record of session ${session} with ${response.status}: ${response.text}`);
+        mod.log(`the proxy refused the record of session ${session} with ${response.status}: ${response.text}`);
       if (response === undefined || sessions.current.id !== session)
         return;
       if (response.ok) {
@@ -9326,8 +8182,10 @@ function recordOf2(mod, changed) {
     };
     const all = wanted.filter((_, at) => running[at]);
     const answer = await tried(all);
-    if (answer === undefined || answer === "taken")
-      return;
+    if (answer === undefined)
+      return sessions.current.id !== session;
+    if (answer === "taken")
+      return running.every(Boolean);
     const took = takenNow();
     const isAsTaken = (filter) => isSame(named(took, filter.name), filter);
     const base = all.every(isAsTaken) ? [] : took;
@@ -9338,18 +8196,25 @@ function recordOf2(mod, changed) {
       const filters = all.flatMap(({ name }) => trial.get(name) ?? []);
       const answered = isSame(filters, all) ? answer : await tried(filters);
       if (answered === undefined)
-        return;
+        return sessions.current.id !== session;
       if (answered === "taken")
         forms = trial;
       else
         refuse(filter, named(base, filter.name), answered.refusal);
     }
-    await tried(all.flatMap(({ name }) => forms.get(name) ?? []));
+    const last = await tried(all.flatMap(({ name }) => forms.get(name) ?? []));
+    return sessions.current.id !== session || last !== undefined && running.every(Boolean);
   };
   const start = (session) => {
     const current = { session, wanted: saved, ended: Promise.resolve() };
     turn = current;
-    current.ended = post(session, saved).catch((error) => mod.log(`oneclaude could not post the record of session ${session}: ${String(error)}`)).finally(() => {
+    current.ended = post(session, saved).catch((error) => {
+      mod.log(`oneclaude could not post the record of session ${session}: ${String(error)}`);
+      return false;
+    }).then((isSettled) => {
+      if (turn === current && current.next === undefined)
+        settled(isSettled);
+    }).finally(() => {
       if (turn === current && current.next === undefined)
         turn = undefined;
     });
@@ -9363,6 +8228,7 @@ function recordOf2(mod, changed) {
     current.next ??= current.ended.then(() => turn === current ? start(session) : undefined);
     return current.next;
   };
+  const settled = retryOf(mod, () => void send());
   return {
     state,
     begin: async () => {
@@ -9405,15 +8271,13 @@ function reasonOf(text) {
   }
 }
 
-// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-oneclaude-N8YpkF/release/src/state.ts
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-dO1HM2/release/src/state.ts
 var initialState = {
-  memory: { pool: LOCAL_POOL, reading: null, problem: null, line: { kind: "waiting", problem: null }, isOpen: false, shown: {}, usage: { period: "month", by: "account", units: "cost" }, table: null, isConfirming: false, resetting: null, keyAnswer: null },
-  session: { filters: [], taken: null },
-  global: { reading: null }
+  memory: { pool: LOCAL_POOL, keyAnswer: null },
+  session: { filters: [], taken: null }
 };
 
-// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-oneclaude-N8YpkF/release/src/mod.tsx
-var RETRY_MS = [1000, 2000, 4000, 8000, 16000];
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-dO1HM2/release/src/mod.tsx
 async function checkKey(mod, key) {
   mod.state.memory.pool = await poolOf();
   const response = await http.fetch(`${mod.state.memory.pool}/v0/management/plugins/oneclaude/status`, { headers: { Authorization: `Bearer ${key}` } }).catch(() => {
@@ -9442,223 +8306,40 @@ var askKey = {
   }, "The proxy at ", mod.state.memory.pool, " didn't answer.") : /* @__PURE__ */ h(Text, null, "")),
   isDone: async (mod) => await keyOf(mod) !== undefined
 };
-var MINUTE_MS = 60000;
+async function useProxy() {
+  if (await baseUrlOf() !== undefined)
+    return true;
+  const response = await http.fetch(`${LOCAL_POOL}/v0/resource/plugins/oneclaude/status.json`).catch(() => {
+    return;
+  });
+  if (response?.ok !== true)
+    return false;
+  await settings.user.update({ env: { ANTHROPIC_BASE_URL: LOCAL_POOL } });
+  return true;
+}
 var oneclaude = defineMod({
   name: "oneclaude",
   state: initialState,
   installer: [askKey],
   async setup(mod) {
-    mod.state.memory.reading ??= mod.state.global.reading;
-    mod.state.memory.line = lineOf(mod.state.memory.reading, null, undefined);
-    const addView = () => mod.views.add(accountsView);
-    let view;
     mod.use(program({ command: ["oneclaude", "serve"], singleInstance: true }));
-    let received = Date.now();
-    const nowOf = (reading) => reading === null ? undefined : new Date(Date.parse(reading.status.now) + Date.now() - received).toISOString();
-    const showLine = () => {
-      const { reading, problem, shown } = mod.state.memory;
-      const line = lineOf(reading, problem, shown[LINE], nowOf(reading));
-      if (JSON.stringify(line) !== JSON.stringify(mod.state.memory.line))
-        mod.state.memory.line = line;
-    };
-    const keep = (reading) => {
-      if (mod.state.memory.reading?.status !== reading.status)
-        received = Date.now();
-      mod.state.memory.reading = reading;
-      const saved = mod.state.global.reading;
-      if (saved === null || saved.status.change !== reading.status.change || saved.status.change === undefined || JSON.stringify(saved.blocks) !== JSON.stringify(reading.blocks))
-        mod.state.global.reading = reading;
-    };
-    let frames;
-    const settle = () => {
-      frames?.stop();
-      frames = undefined;
-    };
-    const frame = () => {
-      const reading = mod.state.memory.reading;
-      if (reading === null)
-        return settle();
-      const shown = {};
-      let isMoving = false;
-      for (const [key, target] of Object.entries(barsOf(reading.status))) {
-        const next = glide(mod.state.memory.shown[key] ?? target, target);
-        shown[key] = next;
-        isMoving ||= next.used !== target.used || next.pace !== target.pace;
-      }
-      if (JSON.stringify(shown) !== JSON.stringify(mod.state.memory.shown))
-        mod.state.memory.shown = shown;
-      showLine();
-      if (!isMoving)
-        settle();
-    };
-    const animate = () => {
-      frames ??= mod.every(FRAME_MS, frame);
-    };
-    let isUsingProxy = false;
-    const useProxy = async () => {
-      if (isUsingProxy)
-        return;
-      isUsingProxy = true;
-      if (await baseUrlOf() === undefined)
-        await settings.user.update({ env: { ANTHROPIC_BASE_URL: LOCAL_POOL } });
-    };
-    const showProblem = (problem) => {
-      if (mod.state.memory.problem === problem)
-        return;
-      mod.state.memory.problem = problem;
-      showLine();
-    };
     const filters = provide("oneclaude/Filters", { state: () => record.state() });
     const record = recordOf2(mod, () => filters.tell("Change", {}));
-    let blocksShown;
-    let blocksWanted = { change: undefined, isReader: false };
-    let isReadingBlocks = false;
-    const showBlocks = async (status) => {
-      const isReader = status.reads_blocks === true || status.blocks_change === undefined;
-      blocksWanted = { change: status.blocks_change, isReader: isReader || blocksWanted.change === status.blocks_change && blocksWanted.isReader };
-      if (isReadingBlocks)
-        return;
-      isReadingBlocks = true;
-      try {
-        while (blocksShown === undefined || blocksShown.change !== blocksWanted.change) {
-          const wanted = blocksWanted;
-          const blocks = await sharedBlocks(mod, wanted.change, wanted.isReader);
-          if (blocks === undefined)
-            return;
-          const reading = mod.state.memory.reading;
-          if (reading !== null)
-            keep({ ...reading, blocks });
-          showLine();
-          blocksShown = { change: wanted.change, blocks };
-        }
-      } finally {
-        isReadingBlocks = false;
-      }
-    };
-    let usageReading;
-    const draw = (status) => {
-      showProblem(null);
-      keep({ status, blocks: blocksShown?.blocks ?? mod.state.memory.reading?.blocks ?? {} });
-      showLine();
-      animate();
-      showBlocks(status);
-      record.send();
-      useProxy();
-      if (view === undefined)
-        return;
-      if (mod.state.memory.isOpen !== view.isOpen)
-        mod.state.memory.isOpen = view.isOpen;
-      if (view.isOpen)
-        usageReading ??= showUsage(mod).finally(() => {
-          usageReading = undefined;
-        });
-    };
-    const machine = device.read().then(({ id }) => id, (error) => {
-      mod.log(`oneclaude names no machine to the pool, so this session reads every blocks change itself: ${String(error)}`);
-      return;
-    });
-    const ask = async (after) => {
-      const [pool, machineId] = await Promise.all([poolOf(), machine]);
-      mod.state.memory.pool = pool;
-      const within = mod.state.memory.reading?.status.answers_within_ms;
-      const silence = within === undefined ? undefined : mod.after(within, () => {
-        mod.log(`${pool} sent no status within ${within} ms`);
-        showProblem("proxy-down");
-      });
-      const answer = await read(pool, after, machineId).finally(() => silence?.stop());
-      if (!("problem" in answer))
-        return answer.status;
-      mod.log(`${pool} brought no status: ${answer.cause}`);
-      showProblem(answer.problem);
-      return;
-    };
-    const pause = (ms) => new Promise((resolve) => void mod.after(ms, resolve));
-    const follow = async () => {
-      let after;
-      let failures = 0;
-      for (;; ) {
-        const status = await ask(after).catch((error) => {
-          mod.log(`oneclaude could not ask the pool for its status: ${String(error)}`);
-          return;
-        });
-        if (status === undefined) {
-          after = undefined;
-          await pause(RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
-          continue;
-        }
-        failures = 0;
-        if (after !== undefined && status.change === after) {
-          showProblem(null);
-          record.send();
-          continue;
-        }
-        after = status.change;
-        draw(status);
-        if (after === undefined)
-          await pause(RETRY_MS[0]);
-      }
-    };
-    const toggle = async () => {
-      const view = await drawing;
-      if (view === undefined)
-        return;
-      if (!view.isOpen) {
-        mod.state.memory.isConfirming = false;
-        showUsage(mod);
-        mod.state.memory.shown = Object.fromEntries(Object.entries(mod.state.memory.shown).map(([key, shown]) => [key, key === LINE ? shown : { used: 0, pace: 0 }]));
-        animate();
-      }
-      await view.toggle({ focus: true });
-      if (mod.state.memory.isOpen !== view.isOpen)
-        mod.state.memory.isOpen = view.isOpen;
-    };
-    const showTrouble = async (key) => {
-      const view = await drawing;
-      if (view === undefined)
-        return;
-      if (!view.isOpen)
-        await toggle();
-      await view.scrollTo({ key }, { block: "start" });
-    };
-    const drawing = mods.isLoaded("cmod-claude-code").catch((error) => {
-      mod.log(`oneclaude draws the pool itself, because it could not tell whether cmod-claude-code runs: ${String(error)}`);
-      return false;
-    }).then((isDrawnByCmodClaudeCode) => {
-      if (isDrawnByCmodClaudeCode)
-        return;
-      view = addView();
-      mod.widgets.add({
-        id: "pool",
-        title: "Pool usage",
-        areas: [BelowPrompt, Dashboard],
-        render: (current) => /* @__PURE__ */ h(PoolLine, {
-          line: current.state.memory.line,
-          isOpen: current.state.memory.isOpen,
-          onToggle: toggle,
-          onTrouble: showTrouble
-        })
-      });
-      return view;
-    });
-    mod.use(slashCommand({
-      name: "accounts",
-      description: "Show every Claude account: combined usage, pace, agents and the log",
-      reply: toggle
-    }));
     sessions.current.onSubagentStart((task) => {
       if (task.owner.agentType !== undefined)
         record.addAgent(task.id, task.owner.agentType);
     });
-    const start = () => {
-      mod.state.memory.reading ??= mod.state.global.reading;
-      showLine();
-      record.begin();
-    };
-    sessions.current.onSessionStart({ source: /^(clear|resume|fork)$/ }, start);
+    sessions.current.onSessionStart({ source: /^(clear|resume|fork)$/ }, () => void record.begin());
     sessions.current.onCwdChange(() => void record.send());
-    start();
-    mod.every(MINUTE_MS, showLine);
-    follow();
+    settings.onChange({ source: "user" }, () => void record.send());
+    tools.onChange(() => void record.send());
+    record.begin();
+    const point = async () => pointed(await useProxy().catch((error) => {
+      mod.log(`oneclaude could not point Claude Code at the proxy: ${String(error)}`);
+      return false;
+    }));
+    const pointed = retryOf(mod, () => void point());
+    point();
     return {
       addFilter: (input) => record.addFilter(input),
       removeFilter: (input) => record.removeFilter(input)
@@ -9666,7 +8347,7 @@ var oneclaude = defineMod({
   }
 });
 
-// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-oneclaude-N8YpkF/release/hooks/register.ts
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-dO1HM2/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, oneclaude, options);
 }

@@ -1,7 +1,7 @@
 {
   "name": "oneclaude",
-  "version": "0.15.2",
-  "description": "Every Claude subscription you have, as one pool: routing, usage, pace and agents under the prompt",
+  "version": "0.16.0",
+  "description": "Every Claude subscription you have, used together: routing, usage, pace and agents under the prompt",
   "author": {
     "name": "Jordan Parker",
     "email": "jordan@parkerlabs.co"

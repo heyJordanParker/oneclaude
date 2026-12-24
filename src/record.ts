@@ -1,7 +1,8 @@
 import { mods, sessions, type Mod } from '../node_modules/@cmodjs/core/mod.js'
 import type { OneclaudeFilter } from '../types/index.js'
 import type { OneclaudeState } from './state.js'
-import { keyOf, manage, poolOf } from './status.js'
+import { keyOf, manage, poolOf } from './proxy.js'
+import { retryOf } from './retry.js'
 
 // A SessionRecord is what this session tells the pool about itself, from
 // whichever machine it runs on: the folder it runs in, the type of each
@@ -53,9 +54,8 @@ function named(filters: readonly OneclaudeFilter[], name: string): OneclaudeFilt
 // no filter behind. Each send posts the whole record as it is, one post at a
 // time per session, and a new session's record never waits on an older
 // session's post. It posts nothing when the pool's last 200 answered that
-// same record. A record the pool did not take goes at the next send, which
-// each status the pool answers makes. The plugin keeps the agents of the
-// records before.
+// same record. A record the pool did not take goes again after the next of
+// RETRY_MS, until it does. The plugin keeps the agents of the records before.
 export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): SessionRecord {
   let saved = mod.state.session.filters
   let agents: Readonly<Record<string, string>> = {}
@@ -99,9 +99,12 @@ export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): Session
     save(saved.flatMap((each) => (each.name !== filter.name ? [each] : before === undefined ? [] : [before])))
   }
 
-  const post = async (session: string, wanted: readonly OneclaudeFilter[]): Promise<void> => {
+  // post answers whether the record is settled: the pool answered it with
+  // every filter wanted, or its session ended meanwhile. A filter left out
+  // because its mod does not run yet comes with a later try.
+  const post = async (session: string, wanted: readonly OneclaudeFilter[]): Promise<boolean> => {
     const pool = await poolOf()
-    if (sessions.current.id !== session) return
+    if (sessions.current.id !== session) return true
     mod.state.memory.pool = pool
     if (mod.state.session.taken !== null && mod.state.session.taken.pool !== pool) take(null)
     const running = await Promise.all(wanted.map((filter) => mods.isLoaded(filter.name)))
@@ -117,7 +120,7 @@ export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): Session
       const key = await keyOf(mod)
       if (key === undefined) return undefined
       const response = await manage(mod, key, '/plugins/oneclaude/session', { method: 'POST', body })
-      if (response !== undefined && !response.ok) mod.log(`the pool refused the record of session ${session} with ${response.status}: ${response.text}`)
+      if (response !== undefined && !response.ok) mod.log(`the proxy refused the record of session ${session} with ${response.status}: ${response.text}`)
       if (response === undefined || sessions.current.id !== session) return undefined
       if (response.ok) {
         confirmed = `${pool} ${body}`
@@ -129,7 +132,8 @@ export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): Session
 
     const all = wanted.filter((_, at) => running[at])
     const answer = await tried(all)
-    if (answer === undefined || answer === 'taken') return
+    if (answer === undefined) return sessions.current.id !== session
+    if (answer === 'taken') return running.every(Boolean)
     // A 400 refuses the whole record. So the filters that differ from what the
     // pool took go one at a time, in order, onto the ones it took, and each
     // the pool refuses goes back alone. When none differs, the pool stopped
@@ -143,18 +147,25 @@ export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): Session
       const trial = new Map(forms).set(filter.name, filter)
       const filters = all.flatMap(({ name }) => trial.get(name) ?? [])
       const answered = isSame(filters, all) ? answer : await tried(filters)
-      if (answered === undefined) return
+      if (answered === undefined) return sessions.current.id !== session
       if (answered === 'taken') forms = trial
       else refuse(filter, named(base, filter.name), answered.refusal)
     }
-    await tried(all.flatMap(({ name }) => forms.get(name) ?? []))
+    const last = await tried(all.flatMap(({ name }) => forms.get(name) ?? []))
+    return sessions.current.id !== session || (last !== undefined && running.every(Boolean))
   }
 
   const start = (session: string): Promise<void> => {
     const current: Turn = { session, wanted: saved, ended: Promise.resolve() }
     turn = current
     current.ended = post(session, saved)
-      .catch((error: unknown) => mod.log(`oneclaude could not post the record of session ${session}: ${String(error)}`))
+      .catch((error: unknown) => {
+        mod.log(`oneclaude could not post the record of session ${session}: ${String(error)}`)
+        return false
+      })
+      .then((isSettled) => {
+        if (turn === current && current.next === undefined) settled(isSettled)
+      })
       .finally(() => {
         if (turn === current && current.next === undefined) turn = undefined
       })
@@ -169,6 +180,8 @@ export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): Session
     current.next ??= current.ended.then(() => (turn === current ? start(session) : undefined))
     return current.next
   }
+
+  const settled = retryOf(mod, () => void send())
 
   return {
     state,
