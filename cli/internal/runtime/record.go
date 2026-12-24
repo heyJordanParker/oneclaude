@@ -14,7 +14,7 @@ import (
 )
 
 // A sessionRecord is what a session's oneclaude mod tells the pool about it,
-// from whichever machine it runs on: the folder it runs in, the type of each
+// from whichever machine it runs on: the checkout it runs in, the type of each
 // subagent it started, by agent id, and the filters its mods added, in order.
 // Claude Code's requests name the session and the agent, but not the folder,
 // nor a custom agent's type.
@@ -113,8 +113,8 @@ func (p *Plugin) sessionRoute(body []byte) ManagementResponse {
 	return jsonResponse(http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// labelsOf are an agent's type and its session's project, the folder name it
-// runs in, as Usage counts them. A main session's type is empty.
+// labelsOf are an agent's type and its session's project, the name of the
+// checkout it runs in, as Usage counts them. A main session's type is empty.
 func (p *Plugin) labelsOf(sessionID, agentID, agentType string) (string, string) {
 	r := p.sessions.of(sessionID)
 	if agentID != "" && agentType == "" {

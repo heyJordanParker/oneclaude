@@ -10,4 +10,5 @@ The oneclaude mod is the part of oneclaude that runs in each Claude Code session
 ## Depends on
 
 - cmod: the session's state, `mods.isLoaded`, and `provide`.
+- Git: names the checkout a session's folder is in.
 - The plugin in the proxy: `POST /plugins/oneclaude/session`, as [how it works](../docs/how-it-works.md) describes.

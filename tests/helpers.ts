@@ -6,10 +6,19 @@ import { LOCAL_POOL } from '../src/proxy.js'
 import type { OneclaudeState } from '../src/state.js'
 import type { FiltersView } from '../types/index.js'
 
+// CHECKOUTS are the folders the fake Git holds a checkout in.
+const CHECKOUTS = ['/Users/turing/dotfiles', '/Users/turing/cmod']
+
 // testOneclaude tests the mod with its program faked, so the program job
 // starts nothing and sets no timer of its own.
 export function testOneclaude(options: Parameters<typeof testMod<OneclaudeState>>[1] = {}) {
-  return testMod(oneclaude, { ...options, providers: [{ name: 'oneclaude/Pool', mod: 'oneclaude', program: 'oneclaude', methods: {} }] })
+  const tested = testMod(oneclaude, { ...options, providers: [{ name: 'oneclaude/Pool', mod: 'oneclaude', program: 'oneclaude', methods: {} }] })
+  tested.fakes.process.run = async (argv, { cwd = '' } = {}) => {
+    if (argv.join(' ') !== 'git rev-parse --show-toplevel') throw new Error(`no program answers ${argv.join(' ')}`)
+    const checkout = CHECKOUTS.find((each) => cwd === each || cwd.startsWith(`${each}/`))
+    return { exitCode: checkout === undefined ? 128 : 0, stdout: checkout === undefined ? '' : `${checkout}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+  }
+  return tested
 }
 
 export const KEY_FILE = '/test/home/.local/share/cmod/data/oneclaude/management-key'

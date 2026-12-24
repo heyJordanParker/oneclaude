@@ -1,11 +1,11 @@
-import { mods, sessions, type Mod } from '../node_modules/@cmodjs/core/mod.js'
+import { mods, process, sessions, type Mod } from '../node_modules/@cmodjs/core/mod.js'
 import type { OneclaudeFilter } from '../types/index.js'
 import type { OneclaudeState } from './state.js'
 import { keyOf, manage, poolOf } from './proxy.js'
 import { retryOf } from './retry.js'
 
 // A SessionRecord is what this session tells the pool about itself, from
-// whichever machine it runs on: the folder it runs in, the type of each
+// whichever machine it runs on: the checkout it runs in, the type of each
 // subagent it started, and the filters its mods added, in order. Claude
 // Code's requests name the session and the agent, but not the folder, nor a
 // custom agent's type.
@@ -47,6 +47,29 @@ function named(filters: readonly OneclaudeFilter[], name: string): OneclaudeFilt
   return filters.find((filter) => filter.name === name)
 }
 
+// GIT_MS is how long Git may take to name a checkout before the record goes
+// out without it.
+const GIT_MS = 10_000
+
+// checkoutOf answers the checkout a folder is in, or the folder itself outside
+// any, so a session in a project's subfolder counts under its project. It asks
+// Git once per folder, and again after a try Git gave no answer to.
+function checkoutOf(mod: Mod<OneclaudeState>): (folder: string) => Promise<string> {
+  let known: { readonly folder: string; readonly checkout: string } | undefined
+  return async (folder) => {
+    if (known?.folder === folder) return known.checkout
+    try {
+      const { exitCode, stdout } = await process.run(['git', 'rev-parse', '--show-toplevel'], { cwd: folder, timeoutMs: GIT_MS })
+      const checkout = exitCode === 0 && stdout.trim() !== '' ? stdout.trim() : folder
+      known = { folder, checkout }
+      return checkout
+    } catch (error) {
+      mod.log(`Git did not name the checkout of ${folder}: ${String(error)}`)
+      return folder
+    }
+  }
+}
+
 // recordOf keeps the session's filters in its session state from the moment a
 // mod adds one, so they reach the pool through a stall, a quit, or a restart
 // of oneclaude, and calls changed each time state() answers something else.
@@ -61,6 +84,7 @@ export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): Session
   let agents: Readonly<Record<string, string>> = {}
   let confirmed: string | undefined
   let turn: Turn | undefined
+  const checkout = checkoutOf(mod)
   // refused holds why the pool refused a filter, until a mod adds that name again.
   const refused = new Map<string, { readonly filter: OneclaudeFilter; readonly reason: string }>()
 
@@ -107,8 +131,8 @@ export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): Session
     if (sessions.current.id !== session) return true
     mod.state.memory.pool = pool
     if (mod.state.session.taken !== null && mod.state.session.taken.pool !== pool) take(null)
-    const running = await Promise.all(wanted.map((filter) => mods.isLoaded(filter.name)))
-    const project = sessions.current.project
+    const [project, ...running] = await Promise.all([checkout(sessions.current.project), ...wanted.map((filter) => mods.isLoaded(filter.name))])
+    if (sessions.current.id !== session) return true
     const known = agents
     const bodyOf = (filters: readonly OneclaudeFilter[]): string => JSON.stringify({ session, project, agents: known, filters })
     // tried posts the record with these filters. It answers the reason of a
