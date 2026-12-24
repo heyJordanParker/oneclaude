@@ -26,7 +26,7 @@ const poolInterface = "oneclaude/Pool"
 const localPool = "http://127.0.0.1:8317"
 
 // poolRetries are the waits before the program asks a pool that failed it
-// again, as the mod's RETRY_MS.
+// again, as the mod waits for its session record.
 var poolRetries = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second}
 
 // poolStatus is the part of the plugin's status the program reads. The
@@ -61,8 +61,8 @@ type poolView struct {
 	Problem *string      `json:"problem"`
 }
 
-// watchedPool follows the pool Claude Code uses on this computer, as each
-// session of the mod does, and keeps the latest reading for every caller.
+// watchedPool follows the pool Claude Code uses on this computer, for every
+// session on it, and keeps the latest reading for every caller.
 type watchedPool struct {
 	data   string
 	home   string
@@ -239,10 +239,9 @@ func (w *watchedPool) show(ctx context.Context, status poolStatus, raw json.RawM
 	w.told(change)
 }
 
-// sharedBlocks is the proxy's blocks as of the blocks change: the reading a
-// session of the mod shared in blocks.json, or, when the pool named this
-// computer's reader, a fresh one with the management key, shared the same
-// way.
+// sharedBlocks is the proxy's blocks as of the blocks change: the reading
+// blocks.json holds from before a restart, or, when the pool named this
+// computer's reader, a fresh one with the management key, kept there.
 func (w *watchedPool) sharedBlocks(ctx context.Context, change *int64, isReader bool) (map[string][]poolBlock, bool) {
 	path := filepath.Join(w.data, "blocks.json")
 	var shared struct {

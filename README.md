@@ -38,7 +38,7 @@ Log
 oneclaude has two parts:
 
 - **A routing plugin for [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)**, the local proxy that holds your accounts. The plugin picks the account for each conversation, holds back a new subagent when every account is full, and serves a dashboard inside the proxy's own control panel.
-- **A Claude Code mod** built with [cmod](https://github.com/heyJordanParker/cmod). It points Claude Code at the proxy and draws your combined usage under the prompt.
+- **A Claude Code mod** built with [cmod](https://github.com/heyJordanParker/cmod). It points Claude Code at the proxy, and tells the proxy each session's project, agents, and filters.
 
 ## Install
 
@@ -50,12 +50,15 @@ You need:
 - on macOS, [Homebrew](https://brew.sh), unless CLIProxyAPI is already running
 - Node.js with npm, or Bun, to install cmod
 
-Install cmod once, then oneclaude:
+Install cmod once, then oneclaude and the mod that draws its usage:
 
 ```bash
 npm install -g @cmodjs/cli
 cmod install heyJordanParker/oneclaude
+cmod install heyJordanParker/cmod-claude-code
 ```
+
+[cmod-claude-code](https://github.com/heyJordanParker/cmod-claude-code) draws your combined usage and `/accounts` in Claude Code. Without it, oneclaude still picks the account for every request, and the [dashboard](docs/usage.md#the-dashboard) shows your usage.
 
 cmod downloads the `oneclaude` program from this repository's release and checks it against the release's `SHA256SUMS`, and the install step:
 
@@ -71,6 +74,8 @@ You can also install it from inside Claude Code:
 ```text
 /plugin marketplace add heyJordanParker/oneclaude
 /plugin install oneclaude@oneclaude
+/plugin marketplace add heyJordanParker/cmod-claude-code
+/plugin install cmod-claude-code@cmod-claude-code
 ```
 
 [Installation](docs/installation.md) covers each step, what it changes on your machine, updates, and removal.

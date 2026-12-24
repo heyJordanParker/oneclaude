@@ -1,6 +1,6 @@
 # The oneclaude mod
 
-The oneclaude mod is the part of oneclaude that runs in each Claude Code session: it shows the combined usage, and tells the proxy about the session and its filters.
+The oneclaude mod is the part of oneclaude that runs in each Claude Code session: it starts oneclaude's program, and tells the proxy about the session and its filters. cmod-claude-code draws the usage line and Accounts from that program.
 
 ## Public API
 
@@ -10,4 +10,4 @@ The oneclaude mod is the part of oneclaude that runs in each Claude Code session
 ## Depends on
 
 - cmod: the session's state, `mods.isLoaded`, and `provide`.
-- The plugin in the proxy: its status, usage, and `POST /plugins/oneclaude/session`, as [how it works](../docs/how-it-works.md) describes.
+- The plugin in the proxy: `POST /plugins/oneclaude/session`, as [how it works](../docs/how-it-works.md) describes.

@@ -1,8 +1,7 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
 import { type HttpResponse } from '../node_modules/@cmodjs/core/mod.js'
-import { oneclaude } from '../src/mod.js'
-import { LOCAL_POOL } from '../src/status.js'
-import { KEY_FILE, addFilter, recording, status, stored, testOneclaude, textOf, type SentRecord } from './helpers.js'
+import { LOCAL_POOL } from '../src/proxy.js'
+import { KEY_FILE, addFilter, recording, stored, testOneclaude, textOf, type SentRecord } from './helpers.js'
 
 // A slow machine fails no test: only one that hangs reaches this.
 setDefaultTimeout(600_000)
@@ -92,13 +91,13 @@ test('a record waits for a missing management key and goes once the key is enter
   }
   const retries: (() => unknown)[] = []
   tested.fakes.clock.after = (ms, fn) => {
-    if (ms === 1000) retries.push(fn)
+    if (ms >= 1000) retries.push(fn)
     return { cancel() {} }
   }
   const sent: SentRecord[] = []
   tested.fakes.http.fetch = async (url, init) => {
     if (url === `${LOCAL_POOL}/v0/management/plugins/oneclaude/session`) sent.push(JSON.parse(textOf(init?.body ?? '{}')) as SentRecord)
-    return { status: 200, ok: true, headers: {}, text: url.endsWith('/auth-files') ? '{"files":[]}' : JSON.stringify(status) }
+    return { status: 200, ok: true, headers: {}, text: '{}' }
   }
   await tested.start()
   await tested.settle()

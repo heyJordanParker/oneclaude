@@ -1,6 +1,6 @@
 # Usage
 
-oneclaude needs nothing from you once it is installed. Every new conversation goes to the account that most needs spending, and every running conversation stays where it is. This page explains what oneclaude shows.
+oneclaude needs nothing from you once it is installed. Every new conversation goes to the account that most needs spending, and every running conversation stays where it is. This page explains what you see. [cmod-claude-code](https://github.com/heyJordanParker/cmod-claude-code) draws the line under the prompt and the Accounts tab in Claude Code, from what oneclaude's program reads.
 
 ## The line under the prompt
 
@@ -31,7 +31,7 @@ The line names what needs you, and only while it is true:
 
 Each of them opens the Accounts tab at the account it names, and `agent limit reached` at the Claude accounts.
 
-The mod reads the proxy's blocks with the proxy's management key: `oneclaude`, which the install sets on a proxy with none, or the key you set for CLIProxyAPI, which the install asks for ([Installation](installation.md#3-adding-oneclaude)). It reads them only after an event that may change them: a request Anthropic failed, the first answer after one, a retry, or a sign-in. One session on each machine reads them, and every other session there shows its reading. A block whose time is up goes from the line by itself. When the proxy doesn't answer for its blocks, every session keeps showing the last blocks it read.
+oneclaude's program reads the proxy's blocks with the proxy's management key: `oneclaude`, which the install sets on a proxy with none, or the key you set for CLIProxyAPI, which the install asks for ([Installation](installation.md#3-adding-oneclaude)). It reads them only after an event that may change them: a request Anthropic failed, the first answer after one, a retry, or a sign-in. It runs once on each machine, for every session there. A block whose time is up goes from the line by itself. When the proxy doesn't answer for its blocks, the last blocks stay.
 
 The line shows the accounts of the proxy Claude Code sends its requests to, its `ANTHROPIC_BASE_URL`, on this machine or another ([A proxy on another machine](installation.md#a-proxy-on-another-machine)). When oneclaude can't read that proxy, the line keeps the last reading and says why, with the time that reading is from:
 
@@ -39,7 +39,7 @@ The line shows the accounts of the proxy Claude Code sends its requests to, its 
 ████████▊███▋███████  63% · 19% over pace · next refill in 2d · 14 agents · proxy unreachable since 14:02 [ + ]
 ```
 
-The line follows the usage as it changes: each session asks the proxy for the next change, and the proxy answers within a second of it, or after 20 seconds with no change. The warning goes away by itself at the first reading the proxy answers, in every open session. A session asks a proxy that failed it again after 1, 2, 4, 8, then every 16 seconds, so the warning goes within 16 seconds of the proxy answering again. A session that starts while the proxy doesn't answer shows the last reading any session on this machine made, with the warning. A machine that never read the proxy shows only the warning, as `oneclaude: proxy unreachable`.
+The line follows the usage as it changes. While its session works, it reads the usage every 30 seconds at most, and every minute at rest. An open Accounts tab reads each change. oneclaude's program asks a proxy that failed it again after 1, 2, 4, 8, then every 16 seconds, and the warning goes by itself once the proxy answers.
 
 - `proxy unreachable` means nothing answers at `ANTHROPIC_BASE_URL`, `127.0.0.1:8317` by default, the proxy answered with an error, or no answer came by the time the proxy's last reading promised one, 25 seconds. Start the proxy with `brew services start cliproxyapi` on macOS or `systemctl --user start cliproxyapi` on Linux, or read its log.
 - `plugin off` means the proxy runs without oneclaude's plugin. Run `oneclaude install`, the install step, to add it again.
