@@ -7,6 +7,10 @@ What changed in each version of oneclaude, for the people who use it. cmod publi
 ### Changed
 - [cmod-claude-code](https://github.com/heyJordanParker/cmod-claude-code) draws the usage line and `/accounts`. oneclaude's own copies are gone. If you don't have it, run `cmod install heyJordanParker/cmod-claude-code`. `/accounts` needs its version 0.3.1 or newer, which `cmod update cmod-claude-code` installs.
 - Open sessions no longer ask the proxy for your usage. One program on your computer reads it for all of them.
+- Settings, errors, and the guides say "combined usage" and "the proxy" where they said "pool".
+
+### Removed
+- There is no build for Intel Macs, because the proxy crashes there when it loads oneclaude.
 
 ### Fixed
 - A session's filters, such as recall, reach a proxy that was away within 16 seconds of its return, by themselves.
