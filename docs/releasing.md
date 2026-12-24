@@ -41,7 +41,7 @@ You need Go, zig, Bun, Claude Code, cmod, CLIProxyAPI, and `gh` logged in with p
 2. skips the publish when the tag `oneclaude--v<version>` exists, which `cmod publish` pushes once the release has its files;
 3. runs `cmod publish .`, which:
    - builds the mod's release from the committed files `package.json` `files` lists, bundles its hooks, and validates it with `claude plugin validate --strict`;
-   - runs `make dist` in `cli/` for every machine `package.json`'s `os` and `cpu` allow, which builds `oneclaude-darwin-arm64`, `oneclaude-darwin-x64`, `oneclaude-linux-arm64`, and `oneclaude-linux-x64`, each with its machine's routing plugin inside it;
+   - runs `make dist` in `cli/` for every machine `package.json`'s `os` and `cpu` allow, which builds `oneclaude-darwin-arm64`, `oneclaude-linux-arm64`, and `oneclaude-linux-x64`, each with its machine's routing plugin inside it;
    - writes `SHA256SUMS` for the release archive and the program;
    - commits `.claude-plugin/marketplace.json`, tags `v<version>`, creates the GitHub release with every file attached and the version's changelog section as its notes, then pushes the tag `oneclaude--v<version>` with the `release` branch, and the version's own branch last;
 4. picks the commit that raised the version and the one that changed `marketplace.json` onto `main`, where Claude Code reads which version is newest.
