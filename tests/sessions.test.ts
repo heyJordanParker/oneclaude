@@ -35,6 +35,16 @@ test('a session that moves to another project tells the pool, and a cd inside th
   expect(records.length).toBe(sent)
 })
 
+test('a session in a subfolder counts under its checkout, and one outside any checkout under its folder', async () => {
+  const { tested, records } = recording()
+  await tested.moveTo('/Users/turing/cmod/cli')
+  await tested.settle()
+  expect(records.at(-1)?.record.project).toBe('/Users/turing/cmod')
+  await tested.moveTo('/Users/turing/notes/drafts')
+  await tested.settle()
+  expect(records.at(-1)?.record.project).toBe('/Users/turing/notes/drafts')
+})
+
 test('a record the pool refuses is logged with the refusal', async () => {
   const { tested } = recording(() => ({ status: 403, ok: false, headers: {}, text: '{"error":"remote management disabled"}' }))
   await tested.start()
