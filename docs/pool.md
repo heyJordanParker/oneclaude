@@ -30,4 +30,4 @@ pool.onChange({}, async () => draw(await pool.status()))
 
 ## In Claude Code
 
-cmod-claude-code draws the usage line and the Accounts view from this interface. `/accounts` is oneclaude's command, which a session has while cmod-claude-code runs in it.
+cmod-claude-code draws the usage line and the Accounts view from this interface. It also adds `/accounts`, which opens the view.

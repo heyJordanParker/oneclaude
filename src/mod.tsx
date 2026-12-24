@@ -1,6 +1,5 @@
-import { defineMod, http, mods, provide, sessions, settings, tools, type Mod, type Step } from '../node_modules/@cmodjs/core/mod.js'
+import { defineMod, http, provide, sessions, settings, tools, type Mod, type Step } from '../node_modules/@cmodjs/core/mod.js'
 import { program } from '../node_modules/@cmodjs/core/jobs/program.js'
-import { slashCommand } from '../node_modules/@cmodjs/core/jobs/slash-command.js'
 import { Box, Input, Text } from '../node_modules/@cmodjs/core/ui/elements.js'
 import type { OneclaudeFilter } from '../types/index.js'
 import { baseUrlOf, keyOf, LOCAL_POOL, poolOf, saveKey } from './proxy.js'
@@ -54,23 +53,10 @@ export const oneclaude = defineMod({
 
   async setup(mod) {
     // oneclaude's program provides oneclaude/Pool to every app on the
-    // computer: cmod-claude-code, Herdr and the browser.
+    // computer, in Claude Code, Herdr and the browser.
     mod.use(program({ command: ['oneclaude', 'serve'], singleInstance: true }))
     const filters = provide('oneclaude/Filters', { state: () => record.state() })
     const record = recordOf(mod, () => filters.tell('Change', {}))
-    // cmod-claude-code opens its Accounts view when this command runs, so a
-    // session without it has no such command. setup never waits for the
-    // answer, because cmod runs no addFilter before setup returns.
-    void mods.isLoaded('cmod-claude-code').catch((error: unknown) => {
-      mod.log(`oneclaude adds /accounts, though it could not tell whether cmod-claude-code runs: ${String(error)}`)
-      return true
-    }).then((isLoaded) => {
-      if (isLoaded) mod.use(slashCommand({
-        name: 'accounts',
-        description: 'Show every Claude account: combined usage, pace, agents and the log',
-        reply: () => undefined,
-      }))
-    })
     sessions.current.onSubagentStart((task) => {
       if (task.owner.agentType !== undefined) void record.addAgent(task.id, task.owner.agentType)
     })

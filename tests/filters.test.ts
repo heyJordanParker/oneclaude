@@ -85,14 +85,6 @@ test('a filter added while the pool is down reaches it once it answers', async (
   expect(records.at(-1)?.record.filters).toEqual([{ name: 'memory', url: 'http://127.0.0.1:4100/' }])
 })
 
-test('a filter reaches the pool while cmod never says whether cmod-claude-code runs', async () => {
-  const { tested, records } = recording()
-  const call = tested.fakes.cmod.call!
-  tested.fakes.cmod.call = async (asked) => ((asked.input as { readonly name?: string } | undefined)?.name === 'cmod-claude-code' ? new Promise<never>(() => {}) : call(asked))
-  expect(await addFilter(tested, MEMORY)).toEqual({ value: undefined })
-  expect(records.at(-1)?.record.filters).toEqual([MEMORY])
-})
-
 test('a filter is saved before the pool answers and taken once it does, and the same call made meanwhile answers with the first', async () => {
   const { tested, pool, filters } = await heldPool()
   pool.held.shift()!(OK)
