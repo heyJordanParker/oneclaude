@@ -17,11 +17,12 @@ else
   cmod publish .
 fi
 
-# main may be checked out in another folder, so its new commits are made on no branch.
+# main may be checked out in another folder, so its new commits are made on no branch. A commit picked
+# from main names its original there, and main has it already.
 last=$(git describe --tags --abbrev=0 --match 'v*' --exclude "v$version" "v$version")
 git fetch --quiet origin main
 git checkout --quiet --detach FETCH_HEAD
-git cherry-pick --empty=drop $(git rev-list --reverse "$last..v$version" -- .claude-plugin)
+git cherry-pick --empty=drop $(git rev-list --reverse --invert-grep --grep='^(cherry picked from commit' "$last..v$version" -- .claude-plugin)
 git push origin HEAD:main || { git fetch --quiet origin main && git rebase FETCH_HEAD && git push origin HEAD:main; }
 git checkout --quiet "$branch"
 echo "main lists $version"
