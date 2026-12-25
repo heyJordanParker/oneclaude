@@ -67,6 +67,13 @@ func poolProvider(pool *watchedPool, socket, mod, program string) *provided {
 	provider.methods["reset"] = func(ctx context.Context, params json.RawMessage) (any, error) {
 		return nil, pool.act(ctx, read(params).Account, "reset")
 	}
+	provider.methods["panelLink"] = func(_ context.Context, params json.RawMessage) (any, error) {
+		href, err := pool.panelLink(read(params).Page)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"href": href}, nil
+	}
 	provider.methods["openPanel"] = func(_ context.Context, params json.RawMessage) (any, error) {
 		return nil, pool.openPanel(read(params).Page)
 	}

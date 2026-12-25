@@ -167,6 +167,39 @@ func TestTheProgramActsOnAnAccountByItsNameAndNamesTheCause(t *testing.T) {
 	}
 }
 
+func TestTheProgramAnswersThePanelsLinkWhereNoBrowserIs(t *testing.T) {
+	t.Setenv("SSH_CONNECTION", "100.64.0.2 50000 100.64.0.1 22")
+	home, data := pointedAt(t, "http://devbox:8317")
+	panelLink := poolProvider(newWatchedPool(data, home, ""), "", "oneclaude", "oneclaude").methods["panelLink"]
+	if panelLink == nil {
+		t.Fatal("oneclaude/Pool has no panelLink")
+	}
+	asked := func(page string) string {
+		t.Helper()
+		answer, err := panelLink(context.Background(), json.RawMessage(`{"page":"`+page+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return answer.(map[string]string)["href"]
+	}
+	dashboard := "http://devbox:8317/v0/resource/plugins/oneclaude/dashboard#key=oneclaude&page="
+	if got := asked("dashboard"); got != dashboard+"%2Fplugin-pages%2Foneclaude%2F0" {
+		t.Fatalf("dashboard %s", got)
+	}
+	if got := asked("sign-in"); got != dashboard+"%2Foauth" {
+		t.Fatalf("sign-in %s", got)
+	}
+	if _, err := panelLink(context.Background(), json.RawMessage(`{"page":"billing"}`)); err == nil || err.Error() != "The panel has no page billing." {
+		t.Fatalf("billing: %v", err)
+	}
+	if err := os.Remove(filepath.Join(data, keyFile)); err != nil {
+		t.Fatal(err)
+	}
+	if got := asked("sign-in"); got != "http://devbox:8317/management.html#/oauth" {
+		t.Fatalf("with no key %s", got)
+	}
+}
+
 func TestTheProgramReadsAnyUsageTableAndWordsTheOptimizePrompt(t *testing.T) {
 	pool := newFakePool(t)
 	home, data := pointedAt(t, pool.URL)

@@ -144,6 +144,7 @@ declare module 'claude-code' {
         usage(query: { readonly period: Period; readonly by: Breakdown; readonly units: Units; readonly project?: string }): UsageTable | null
         retry(input: { readonly account: string }): void
         reset(input: { readonly account: string }): void
+        panelLink(input: { readonly page: PanelPage }): { readonly href: string }
         openPanel(input: { readonly page: PanelPage }): void
         optimizePrompt(): { readonly text: string }
       }

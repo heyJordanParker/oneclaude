@@ -4,6 +4,9 @@ What changed in each version of oneclaude, for the people who use it. cmod publi
 
 ## [Unreleased]
 
+### Added
+- For mod developers: `oneclaude/Pool` has `panelLink({ page })`, which answers the link to the dashboard or the login page, so your mod can open or copy it where the person is.
+
 ### Fixed
 - Removing oneclaude takes its block out of the proxy config. Before, the block stayed there, turned off.
 - Setting up oneclaude with `HOME` on another folder, as a test does, leaves your computer's own proxy alone. Before, it changed that proxy's config, and could move your request log into the test's folder.

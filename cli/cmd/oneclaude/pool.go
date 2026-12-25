@@ -400,17 +400,24 @@ func (w *watchedPool) usage(ctx context.Context, period, by, units, project stri
 // and the OAuth page that signs in an account.
 var panelPages = map[string]string{"dashboard": "/plugin-pages/oneclaude/0", "sign-in": "/oauth"}
 
-// openPanel opens the page in this computer's browser through oneclaude's
-// dashboard, which logs the panel in with the key after the #, which the
-// browser never sends.
-func (w *watchedPool) openPanel(page string) error {
+// panelLink is the page's link through oneclaude's dashboard, which logs the
+// panel in with the key after the #, which the browser never sends.
+func (w *watchedPool) panelLink(page string) (string, error) {
 	path, ok := panelPages[page]
 	if !ok {
-		return fmt.Errorf("The panel has no page %s.", page)
+		return "", fmt.Errorf("The panel has no page %s.", page)
 	}
-	address := w.address() + "/management.html#" + path
 	if key := w.key(); key != "" {
-		address = w.address() + "/v0/resource/plugins/" + pluginID + "/dashboard#" + url.Values{"key": {key}, "page": {path}}.Encode()
+		return w.address() + "/v0/resource/plugins/" + pluginID + "/dashboard#" + url.Values{"key": {key}, "page": {path}}.Encode(), nil
+	}
+	return w.address() + "/management.html#" + path, nil
+}
+
+// openPanel opens the page in this computer's browser.
+func (w *watchedPool) openPanel(page string) error {
+	address, err := w.panelLink(page)
+	if err != nil {
+		return err
 	}
 	opener := ""
 	switch {
