@@ -2,7 +2,7 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
-## [Unreleased]
+## [0.16.1]
 
 ### Fixed
 - An agent that works in a project's subfolder counts under its project in Usage. Before, one started in `my-app/cli` counted under a project named `cli`. Requests already logged keep their name.
