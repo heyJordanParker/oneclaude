@@ -4,7 +4,31 @@
 None of Jordan's posts. The Capability went away with version 0.16.0, and its loss turned up while listing what a person can do with oneclaude. `docs/usage.md` still promises it: "In a session over ssh, or on a Linux machine with no display, they copy the page's link instead and say so". `## Architecture` gives each app the link, and `## Overlaps` says who copies it.
 
 ## Related requests
-Jarvis fills this.
+He never wrote about a press over ssh, or about a link that is copied instead of opened. What he wrote about the same buttons and pages, oldest first:
+
+On the link to the dashboard, 10-16. The copied link holds the key, so the page opens signed in:
+> can we auto-login users when they click the link? is there functionality like that?
+
+On Manage accounts, 10-16, which became Add account. The link still leads to the login page:
+> we either want the manage accounts be add account & link to the oauth login page or something that makes it useful for the user
+
+On a proxy that runs on another machine, 10-28. The buttons stay the same three, and the link holds that machine's name:
+> Everything should work AS IS with no changes. We don't want special UI, we don't want new buttons. The setup can stay minimal.
+
+On Herdr, 10-30:
+> We're using herdr over SSH as well.
+
+On what the buttons must do, 11-29. No press leads to a password box:
+> our fucking UI shouldn't ask for passwords; if I click a button from anywhere in our UI, we should auto-log in; as before
+
+On the dashboard staying in the proxy's own panel, 12-16. The dashboard stays there, and Herdr and the browser app reach it with the same call:
+> yes, but the monitoring should work in our herdr-ui and web-ui
+
+On a link to the browser app, 12-20. The panel's link holds the proxy's name on his network whenever Claude Code's settings do:
+> wait, give mea fucking TAILSCALE URL, not a fucking localhost URL.
+
+On deleting oneclaude's own Accounts screen, 12-24. This is a Capability that deletion lost:
+> any regressions or capabilities we'd lose?
 
 ## Problem
 A person who runs Claude Code on a server presses Sign in, Add account, or Open dashboard in Accounts. They get the error "This computer has no browser to open the panel in." and no link. They have to go to a computer with a browser and a session, and press it there. Nobody has reported it. Version 0.16.0 is one day old.
@@ -32,7 +56,7 @@ oneclaude gives the page's link, and the app the person pressed in opens it or c
 ## User's perspective
 Over ssh, a press copies the link, and the person pastes it in the browser in front of them. At a computer with a browser nothing changes. They give up nothing.
 
-The link holds the name of the proxy as Claude Code's settings hold it. A proxy named `127.0.0.1` opens only on its own machine, as before 0.16.0.
+The link holds the name of the proxy as Claude Code's settings hold it. Jordan's server and his Mac both name it `devbox:8317`, so a link copied on the server opens on the Mac. A proxy named `127.0.0.1` listens on its own machine only, so its link opens only there, as before 0.16.0.
 
 ## UX
 A person works on a server over ssh, and an account is signed out. They press Sign in on its row. The toast says "Copied the link to the panel", and under it "Open it in a browser on this computer." They paste the link in their browser and see the login page, signed in to the panel.
@@ -119,3 +143,4 @@ Three apps call `openPanel` today, and each moves to `panelLink` in its own proj
 
 ## Revisions
 1. The first.
+2. Related requests are filled. User's perspective says which name the link holds on Jordan's computers.
