@@ -12,7 +12,7 @@ He never wrote about a press over ssh, or about a link that is copied. On the sa
 10-16. This button became Add account, and still leads to the login page:
 > we either want the manage accounts be add account & link to the oauth login page or something that makes it useful for the user
 
-10-26 and 10-30. `## User's perspective` says what a press does there, and which part is cmod's own Problem:
+10-26 and 10-30. `## User's perspective` says what a press does there, and which case stays open:
 > I'm using this as a Dev machine through ssh from now on
 
 > We're using herdr over SSH as well.
@@ -57,7 +57,7 @@ On a server, a press copies the link, and the person pastes it in the browser in
 
 The link holds the name of the proxy as Claude Code's settings hold it. Jordan's server and his Mac both name it `devbox:8317`, so a link copied on the server opens on the Mac. A link to a proxy named `127.0.0.1` opens only on its own machine, as before 0.16.0.
 
-One case stays as it was in 0.15.2: a person connected over ssh to a Mac, in a session started at its desk or in any Herdr terminal. Herdr takes the ssh variables out of every terminal it starts, so cmod reads the session as local, and the page opens on that Mac. Every link of every mod does this, so it is cmod's Problem and its own task. Once cmod solves it, these buttons follow with no change here.
+One case stays as it was in 0.15.2: a person connected over ssh to a Mac, in a session started at its desk or in any Herdr terminal. Herdr takes the ssh variables out of every terminal it starts, so cmod reads the session as local, and the page opens on that Mac. Every link of every mod does this, because the rule is cmod's. Nobody has met it, so cmod's orchestrator leaves it as it is until somebody does. This design accepts that gap. If cmod changes its rule, these buttons follow with no change here.
 
 ## UX
 A person works on a server over ssh, and an account is signed out. They press Sign in on its row. The toast says "Copied the link", and under it "Paste it in your browser." They paste it and see the login page, signed in to the panel.
@@ -87,7 +87,7 @@ a screen: opens the link by its one rule for every link
 ```
 The fault: a program that serves every app decided where one person's browser is. The rule: oneclaude owns the link, as only it holds the proxy's address and key, and the screen owns the opening.
 
-In Claude Code that rule stands in cmod, behind a Button's `href`. An `href` is part of what a view draws, so it can't hold this link: the drawing goes to other apps and to `cmod ui draw`. cmod therefore gets one ask: a Button's `onPress` may answer `{ href }`, and cmod opens it by the same rule. A failure then names no link, because today's error holds the whole address.
+In Claude Code that rule stands in cmod, behind a Button's `href`. An `href` is part of what a view draws, so it can't hold this link: the drawing goes to other apps and to `cmod ui draw`. cmod therefore gets one ask: a Button's `onPress` may answer `{ href }`. A press in the terminal opens it by the same rule, and a press sent from Herdr or the browser app gives it to that app to open. A failure then names no link, because today's error holds the whole address.
 
 The answer holds the management key after the `#`, which a browser never sends to a server. Every program of the same user can already read the key's file, so nobody gains access. `docs/pool.md` tells a caller to put the link only in a browser or on the clipboard.
 
@@ -146,6 +146,7 @@ Whether to open or copy a link: `oneclaude serve` and cmod both claimed it. Each
 - No app calls `openPanel`, and it is gone: `grep -rn openPanel cli types docs/pool.md` finds nothing.
 
 ## Revisions
+4. A press sent from another app gives the link to that app. The case of a Mac reached over ssh is an accepted gap, since cmod changes its rule only once somebody meets it.
 3. Each screen's one rule for links decides, UX lists all three screens, and the one app's owners are named. Refused in 2: a rule in each app that reads the session's environment.
 2. Related requests are filled. User's perspective says which name the link holds on Jordan's computers.
 1. The first.
