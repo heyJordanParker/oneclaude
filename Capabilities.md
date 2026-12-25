@@ -10,6 +10,7 @@ Accounts:
 - A person can turn an account off and on.
 - A person can use a limit reset an account holds.
 - A person can retry an account that failed.
+- A person can use a model again after the proxy blocked it by mistake.
 - A person can use the same accounts from all their computers.
 
 Conversations:
@@ -37,6 +38,8 @@ Usage:
 - A person can see which agents run on each account.
 - A person can see how many agents each account has room for.
 - A person can see what is wrong with an account.
+- A person can see that a login is about to run out.
+- A person can see their last usage while the proxy is down.
 - A person can see what their requests cost at API prices.
 - A person can see how many tokens their requests used.
 - A person can split their usage by account, model, agent type, project, or time.
@@ -63,6 +66,8 @@ Setup:
 - A person can keep a management key of their own.
 - A person can update oneclaude while their agents work.
 - A person can remove oneclaude and get back the setup they had.
+- A person can choose which proxy oneclaude goes into.
+- A person can see which version of oneclaude runs.
 
 Other mods:
 
@@ -77,6 +82,7 @@ Other mods:
 - A mod author can watch a session's traffic without slowing it.
 - A mod author can choose what happens to a request when their filter fails.
 - A mod author can run a filter on any of a person's devices.
+- A mod author can keep a session's filter through a restart.
 - A mod author can start sessions that share text on one account.
 - A mod author can take a filter out of a session.
 - A mod author can see which of a session's filters are saved, and which the proxy took.

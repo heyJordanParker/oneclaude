@@ -143,3 +143,17 @@ Goes to: stays
 ## Enter the management key
 Sees: the question only when the proxy has a key of its own that oneclaude doesn't hold, in the Install oneclaude tab, with what the key is for. After save: saved, that the proxy refused the key, or that it didn't answer.
 Goes to: stays
+
+# The terminal
+
+## Run oneclaude install or oneclaude remove
+Sees: a line for each step, and the reason when one fails. Each takes the proxy's config file, and finds it on its own without one.
+Goes to: stays
+
+## Run oneclaude --version
+Sees: the version.
+Goes to: stays
+
+## Run oneclaude alone
+Sees: what it is, and each command with what it does.
+Goes to: stays
