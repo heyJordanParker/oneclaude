@@ -45,6 +45,12 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           npm install -g @cmodjs/cli
 
+      - name: Install the Claude Code adapter, which cmod asks to check the mod
+        run: |
+          claude plugin marketplace add heyJordanParker/cmod-claude-code
+          claude plugin install cmod-claude-code@cmod-claude-code
+          cmod setup "$(claude plugin list --json | jq -r '.[] | select(.id == "cmod-claude-code@cmod-claude-code") | .installPath')"
+
       - name: Check that the plugin and the mod share one version
         run: |
           version=$(node -p "require('./.claude-plugin/plugin.json').version")
