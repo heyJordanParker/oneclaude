@@ -2,6 +2,9 @@
 
 oneclaude uses every Claude subscription account a person has together: a CLIProxyAPI plugin places each Claude Code agent on an account, and a cmod mod tells the proxy about each session. cmod-claude-code draws their combined usage under the prompt.
 
+@../Capabilities.md
+@../UX.md
+
 # Facts
 
 - The repository root is the cmod mod, with its `bun test` suite in `tests/`, and `cli/` is the Go plugin and the `oneclaude` program. `node_modules/@cmodjs/core/docs/` documents the `@cmodjs/core` version `package.json` pins, which can be older than the cmod that runs.
