@@ -19,9 +19,11 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -133,6 +135,11 @@ func run(built plugin, configPath, data string, remove bool) error {
 		}
 		found, at, err := findConfig()
 		if err != nil && remove {
+			return nil
+		}
+		if err != nil && !isAccountHome(home()) {
+			fmt.Printf("%s is not this account's home folder and names no proxy, so oneclaude sets up no proxy.\n", home())
+			progress(steps, "oneclaude set up no proxy")
 			return nil
 		}
 		if err != nil {
@@ -480,7 +487,10 @@ func apply(built plugin, configPath, folder, data string, shared, remove bool) (
 	keyMark := filepath.Join(data, "management-key-was")
 
 	if remove {
-		set(child(configs, pluginID), "enabled", "false", "!!bool")
+		drop(configs, pluginID)
+		if len(configs.Content) == 0 {
+			drop(plugins, "configs")
+		}
 		if pacer := lookup(configs, seatPacerID); pacer != nil && data != "" && exists(pacerMark) {
 			set(pacer, "enabled", "true", "!!bool")
 		}
@@ -624,25 +634,53 @@ func isManagementKey(hash string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(managementKey)) == nil
 }
 
+// computerConfigs are where Homebrew keeps the config of the one proxy a
+// computer has. Tests point it at their own.
+var computerConfigs = []string{
+	"/opt/homebrew/etc/cliproxyapi.conf",
+	"/usr/local/etc/cliproxyapi.conf",
+	"/home/linuxbrew/.linuxbrew/etc/cliproxyapi.conf",
+}
+
 // findConfig finds the config of the proxy Claude Code talks to, and the
 // folder that proxy runs in: the -config the process on its port was started
-// with, else the places CLIProxyAPI's installs keep it.
+// with, else the places CLIProxyAPI's installs keep it. A home that is not the
+// account's own, as a test's, reaches only a proxy it names or holds, never the
+// one the computer runs for the account.
 func findConfig() (config, folder string, err error) {
 	home, _ := os.UserHomeDir()
-	if config, folder := runningConfig(portOfURL(baseURL(home))); config != "" && exists(config) {
-		return config, folder, nil
+	base, places := baseURL(home), []string{filepath.Join(home, ".cli-proxy-api", "config.yaml")}
+	isOwn := isAccountHome(home)
+	if isOwn {
+		places = append(slices.Clone(computerConfigs), places...)
 	}
-	for _, path := range []string{
-		"/opt/homebrew/etc/cliproxyapi.conf",
-		"/usr/local/etc/cliproxyapi.conf",
-		"/home/linuxbrew/.linuxbrew/etc/cliproxyapi.conf",
-		filepath.Join(home, ".cli-proxy-api", "config.yaml"),
-	} {
+	if isOwn || base != "" {
+		if config, folder := runningConfig(portOfURL(base)); config != "" && exists(config) {
+			return config, folder, nil
+		}
+	}
+	for _, path := range places {
 		if exists(path) {
 			return path, "", nil
 		}
 	}
 	return "", "", errors.New("no CLIProxyAPI config found: Claude Code's ANTHROPIC_BASE_URL names no running proxy started with -config, and none of the usual config files exists")
+}
+
+// isAccountHome says whether home is the home folder of the account that runs
+// this program, and not one HOME was pointed at. An account the system can't
+// look up counts as home.
+func isAccountHome(home string) bool {
+	account, err := user.LookupId(strconv.Itoa(os.Getuid()))
+	if err != nil {
+		return true
+	}
+	own, err := os.Stat(account.HomeDir)
+	if err != nil {
+		return true
+	}
+	given, err := os.Stat(home)
+	return err == nil && os.SameFile(own, given)
 }
 
 // baseURL is the proxy Claude Code sends its traffic to, or "" for none.
@@ -972,6 +1010,15 @@ func set(mapping *yaml.Node, key, value, tag string) {
 		return
 	}
 	mapping.Content = append(mapping.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value})
+}
+
+func drop(mapping *yaml.Node, key string) {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			mapping.Content = slices.Delete(mapping.Content, i, i+2)
+			return
+		}
+	}
 }
 
 func expandHome(path string) string {

@@ -57,6 +57,8 @@ oneclaude looks for the config of the proxy Claude Code talks to, in this order:
 2. `/opt/homebrew/etc/cliproxyapi.conf`, `/usr/local/etc/cliproxyapi.conf`, and `/home/linuxbrew/.linuxbrew/etc/cliproxyapi.conf`, where Homebrew keeps it;
 3. `~/.cli-proxy-api/config.yaml`.
 
+When `HOME` is not your account's own home folder, as in a test, oneclaude never touches the proxy your computer runs. There it uses only the proxy that home's `ANTHROPIC_BASE_URL` names, or its own `~/.cli-proxy-api/config.yaml`. With neither, it prints that it sets up no proxy, and installs none. `oneclaude install --config <file>` sets up the proxy you name.
+
 oneclaude leaves the `server` block of a proxy it finds as it is. CLIProxyAPI listens on every network interface when `server.host` is empty, and the addresses oneclaude adds answer without a key, so anyone on your network could read your accounts' usage. Set `server.host: "127.0.0.1"` in that config to keep the proxy on this machine.
 
 ### 2. Installing CLIProxyAPI
@@ -135,7 +137,7 @@ cmod remove oneclaude
 
 `/plugin uninstall oneclaude@oneclaude` in Claude Code does the same, and cmod runs the uninstall step at the next session start. Removing oneclaude:
 
-- turns the routing plugin off in the proxy config and deletes its libraries;
+- takes the routing plugin out of the proxy config and deletes its libraries. `plugins.enabled` stays on, because another plugin may use it;
 - turns Claude Seat Pacer back on, when oneclaude turned it off;
 - takes out the management key oneclaude set;
 - takes `env.ANTHROPIC_BASE_URL` out of `~/.claude/settings.json`, when it still points at the proxy, so Claude Code talks to Anthropic directly again.
