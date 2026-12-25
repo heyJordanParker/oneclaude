@@ -6,6 +6,7 @@ What changed in each version of oneclaude, for the people who use it. cmod publi
 
 ### Fixed
 - An agent that works in a project's subfolder counts under its project in Usage. Before, one started in `my-app/cli` counted under a project named `cli`. Requests already logged keep their name.
+- A session you reopen takes its first message sooner, because oneclaude no longer has its conversation drawn again while it starts.
 
 ## [0.16.0]
 
