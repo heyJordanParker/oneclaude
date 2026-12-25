@@ -268,7 +268,38 @@ func TestInstallAgainChangesNothing(t *testing.T) {
 	}
 }
 
-func TestRemoveTurnsOneclaudeOffAndSeatPacerBackOn(t *testing.T) {
+// A home that is not the account's own, as a test's scratch home, names no
+// proxy, so setting oneclaude up and removing it there leaves the computer's.
+func TestAnotherHomeLeavesTheComputersProxyAlone(t *testing.T) {
+	config, plugins, data := setUp(t)
+	was := computerConfigs
+	computerConfigs = []string{config}
+	t.Cleanup(func() { computerConfigs = was })
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	if err := os.WriteFile(filepath.Join(bin, "brew"), []byte("#!/bin/sh\necho \"$@\" >> "+calls+"\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	before, _ := os.ReadFile(config)
+	if err := run(built, "", data, false); err != nil {
+		t.Errorf("install = %v", err)
+	}
+	if err := run(plugin{}, "", data, true); err != nil {
+		t.Errorf("remove = %v", err)
+	}
+	if after, _ := os.ReadFile(config); string(after) != string(before) {
+		t.Errorf("the computer's proxy config changed:\n%s", after)
+	}
+	if exists(plugins) {
+		t.Error("the computer's proxy got the plugin")
+	}
+	if ran, _ := os.ReadFile(calls); len(ran) != 0 {
+		t.Errorf("brew ran:\n%s", ran)
+	}
+}
+
+func TestRemoveTakesOneclaudeOutAndTurnsSeatPacerBackOn(t *testing.T) {
 	config, plugins, data := setUp(t)
 	if err := run(built, config, data, false); err != nil {
 		t.Fatal(err)
@@ -277,8 +308,8 @@ func TestRemoveTurnsOneclaudeOffAndSeatPacerBackOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, _ := os.ReadFile(config)
-	if !strings.Contains(string(text), "        oneclaude:\n            enabled: false\n") {
-		t.Fatalf("oneclaude still on:\n%s", text)
+	if strings.Contains(string(text), "oneclaude") {
+		t.Fatalf("oneclaude still in the config:\n%s", text)
 	}
 	if !strings.Contains(string(text), "        claude-seat-pacer:\n            enabled: true\n") {
 		t.Fatalf("seat pacer not back on:\n%s", text)
