@@ -2,6 +2,12 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.16.4]
+
+### Fixed
+- Usage and pace count Opus 5.6, Sonnet 5.6, and Fable 5.2 at their list prices, also for the requests you already made. Before, they counted as $0, so each day's cost and the pace were far too low.
+- A model newer than your oneclaude counts at the price of its family's newest model. Before, it counted as $0.
+
 ## [0.16.3]
 
 ### Fixed
