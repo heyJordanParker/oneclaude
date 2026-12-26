@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.17.1]
+
+### Fixed
+- The number of agents beside your usage is the agents that work now, and a new subagent starts whenever an account has room. Before, an agent counted for 5 minutes after it finished, so many short runs filled every account and oneclaude refused subagents.
+
 ## [0.17.0]
 
 ### Added
