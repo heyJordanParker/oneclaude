@@ -14,7 +14,7 @@ The daily architecture review of 2026-12-26 found the wrong split. Jordan has no
 > <cite>Jordan, on the project dashboard</cite>
 
 ## Problem
-A person splits their usage by project to see where it goes. They get a row for each folder name instead. Since 2026-12-17, 45 of 122 billion tokens stand under a name that is not their project's. php-sharp's worktree `engine` has a row of its own, and so has cmod-web-ui's subfolder `cli`. php-sharp and dent each have a worktree named `speed`, and one row holds the work of both. The last 30 days show 538 rows.
+A person splits their usage by project to see where it goes. They get a row for each folder name instead. Since 2026-12-17, 45 of 122 billion tokens stand under a name that is not their project's. php-sharp's worktree `engine` has a row of its own, and so has cmod-web-ui's subfolder `cli`. php-sharp and dent each have a worktree named `speed`, and one row holds the work of both.
 
 ### Cause
 1. A person split their usage by project and read a row named `engine`. The request log holds that name for sessions in a worktree of php-sharp.
@@ -27,7 +27,7 @@ A person splits their usage by project to see where it goes. They get a row for 
 **Decided by:** oneclaude's orchestrator
 
 ## Why
-A person who wants to spend less has to know which project spends.
+A person who wants to spend less knows which project spends.
 
 ## Goal
 none
@@ -39,14 +39,14 @@ The Usage table by project has a row for each folder name.
 A project is its Git repository. The mod reads the repository's name beside the checkout, the proxy counts by it, and the requests already logged get their repository once.
 
 ## User's perspective
-Every worktree and subfolder of php-sharp counts as `php-sharp`. Work outside any repository, or in one with no `origin` remote, keeps its folder's name. The days already logged change too: of the last 30 days, 9 billion of 334 billion tokens move to Not recorded, because their folder's name can't say which project it was.
+Every worktree and subfolder of php-sharp counts as `php-sharp`. Work outside any repository, or in one with no `origin` remote, keeps its folder's name. The days already logged change too: of the last 30 days, 9 billion of 322 billion tokens move to Not recorded, because their folder's name can't say which project it was.
 
 They give up the row of a single worktree in the table. A mod that asks by its path still gets the usage of one worktree.
 
 ## UX
-Jordan opens Usage, picks 30 days and Project. He sees `dent` with 109 billion tokens and `php-sharp` with 90 billion on top, where `design`, `engine`, and `speed` stood between them before. He reads which project to look at first.
+Jordan opens Usage, picks 30 days and Project. `dent` stands on top with 109 billion tokens, and `php-sharp` follows with 90 billion. Before, `design` stood on top with 95 billion, and `dent` had 4. He reads which project to look at first.
 
-What changes on screen is which rows there are. No control, word, or layout changes. Jordan asked for accurate data. He has not seen or approved that a project is its repository.
+Two things change on screen: which rows there are, and the line under the table that says what Not recorded holds. It ends in a third kind: "and from a folder whose name can't say which project it was". No control or layout changes. Jordan asked for accurate data. He has not seen or approved that a project is its repository.
 
 ```diff
  ## Split the usage
@@ -68,9 +68,9 @@ flowchart TB
 ```
 The fault: one value, the folder, answered two questions: which project, and which checkout. Each line of the log now holds both, each under its own name.
 
-`git config --get remote.origin.url` runs beside the `git rev-parse --show-toplevel` of today, once per folder a session starts in or moves to. Each took 11 to 49 ms in the hidden sessions, and they run together, so a session's start gets no slower.
+`git config --get remote.origin.url` runs beside the `git rev-parse --show-toplevel` of today, once per folder a session starts in or moves to. They run together and each took 11 to 49 ms, so a session's start gets no slower.
 
-The name is the last part of the remote's URL without `.git`. cmod names a session's repository from the same remote. On the 40 checkouts on the Mac that have a remote, both names are the same.
+The name is the last part of the remote's URL without `.git`. cmod reads the same remote, and both names are the same on all 40 checkouts on the Mac that have one.
 
 A line of the log keeps the checkout it was counted under. `folderOf`, which worked the path out from the session's record at each read, goes.
 
@@ -82,15 +82,15 @@ A line of the log keeps the checkout it was counted under. `folderOf`, which wor
 
 **The requests already logged** are named once, on devbox, by a script that stays with the thread and never enters the repository:
 - A request whose session cmod knows takes that session's repository and checkout: 107 of 122 billion tokens since 2026-12-17.
-- An older one has no session. It takes a repository when three or more sessions worked in a folder of that name on that day, all in one repository. Tried on the requests whose session is known, this named 8,218 million tokens right and 67 million wrong. With one session as enough, it named 7,660 million wrong.
+- An older one has no session. It takes a repository when three or more sessions worked in a folder of that name on that day, all in one repository. On requests whose session is known, this named 8,218 million tokens right and 67 million wrong.
 - A folder that only ever stood outside a repository keeps its name.
 - Any other counts as Not recorded.
 
 The script needs 3.5 processor seconds for a tenth of the log. It writes a new file while the proxy runs. In the restart that brings the new version, it adds the lines that came since, and the new file takes the old one's place. It starts again when the proxy replaced the log meanwhile. The old file stays as the undo until the numbers are checked.
 
-On another person's computer the days before the update keep their folder names until they are 90 days old. Those logs hold no session's repository.
+On another person's computer the days before the update keep their folder names until they are 90 days old.
 
-Two repositories of one name under different owners share a row. cmod knows no such pair among its 7,569 sessions.
+Two repositories of one name share a row. cmod knows no such pair.
 
 New Decision, `docs/architecture/decisions/0010-a-project-is-its-repository.md`:
 > # A project is its Git repository
@@ -159,7 +159,6 @@ none changed
 Decisions: none on what a project is
 Designs:
 - [project-by-checkout](../project-by-checkout/design.md): counted a subfolder under its checkout, and kept a row for each worktree. This design replaces it.
-- [records-outlive-a-day](../records-outlive-a-day/design.md): keeps the record this design adds the repository to.
 
 Other projects: none. The Overviews of cmod-web-ui and cmod-herdr-ui ask for each checkout by its full path, which still works.
 
@@ -178,4 +177,5 @@ Which repository a session works in: cmod owns that. oneclaude reads the same re
 - The requests already logged stand under their repository: check 5.
 
 ## Revisions
-1. The first.
+2. The line under the table names the third kind of Not recorded, as the review of revision 1 found.
+1. The first. Accepted.
