@@ -1118,8 +1118,8 @@ func TestUsageKeepsNinetyDaysAndPricesALineWithoutItsModelAsItsFamilysNewest(t *
 	call[ManagementRegistrationResponse](t, p, MethodManagementRegister, ManagementRegistrationRequest{BasePath: "/v0/management", ResourceBasePath: "/v0/resource/plugins/oneclaude"})
 	table := usageOf(t, p, "quarter", "model")
 	twentyDaysAgo := testNow.AddDate(0, 0, -20).In(time.Local).Format("2006-01-02")
-	if len(table.Rows) != 1 || table.Rows[0].Label != "Opus 5.5" || math.Abs(costOf(table.Rows[0])-20) > 1e-9 {
-		t.Fatalf("rows = %+v, want Opus 5.5 output at $20: the line 100 days old is past the 90 days kept", table.Rows)
+	if len(table.Rows) != 1 || table.Rows[0].Label != "Opus 5.6" || math.Abs(costOf(table.Rows[0])-20) > 1e-9 {
+		t.Fatalf("rows = %+v, want Opus 5.6 output at $20: the line 100 days old is past the 90 days kept", table.Rows)
 	}
 	byDay := usageOf(t, p, "month", "time")
 	if len(byDay.Rows) != 1 || byDay.Rows[0].Label != testNow.AddDate(0, 0, -20).In(time.Local).Format("Jan 2") || byDay.Rows[0].Key != twentyDaysAgo || byDay.Total.Label != "All days" {
@@ -1181,7 +1181,7 @@ func TestALoadFillsInTheAgentAndProjectOfLinesLoggedBeforeOneclaudeRecordedThem(
 	if l := filled[1]; l.Model != "claude-sonnet-5-5" || !l.Subagent || l.Agent != "code-reviewer" || l.Project != "dotfiles" {
 		t.Fatalf("subagent line = %+v, want the code-reviewer the old log called a main session", l)
 	}
-	if l := filled[2]; l.Model != "claude-opus-5-5" || l.Agent != "" || l.Project != "" {
+	if l := filled[2]; l.Model != "claude-opus-5-6" || l.Agent != "" || l.Project != "" {
 		t.Fatalf("unrecorded line = %+v, want its family's newest model so no load looks again", l)
 	}
 	if l := filled[3]; l.Agent != "Explore" || l.Project != "cmod" {

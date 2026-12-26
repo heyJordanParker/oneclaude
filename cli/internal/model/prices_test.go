@@ -40,14 +40,36 @@ func TestHaikuPaysTheLongPriceOverAHundredThousandPromptTokens(t *testing.T) {
 	}
 }
 
-func TestAnUnpricedModelCostsNothing(t *testing.T) {
-	if cost := CostOf("claude-unreleased-9", Tokens{Input: 10}, HourCache); cost != (Cost{}) {
-		t.Fatalf("an unpriced model cost %+v", cost)
+func TestTheModelsClaudeCodeRunsCostTheirListPrice(t *testing.T) {
+	million := Tokens{Input: 1_000_000, Output: 1_000_000, CacheRead: 1_000_000, CacheWrite: 1_000_000}
+	for id, want := range map[string]Cost{
+		"claude-opus-5-6":   {Input: 4, Output: 20, CacheRead: 0.2, CacheWrite: 8},
+		"claude-sonnet-5-6": {Input: 2, Output: 10, CacheRead: 0.1, CacheWrite: 4},
+		"claude-fable-5-2":  {Input: 8, Output: 40, CacheRead: 0.2, CacheWrite: 16},
+	} {
+		got := CostOf(id, million, HourCache)
+		if !near(got.Input, want.Input) || !near(got.Output, want.Output) || !near(got.CacheRead, want.CacheRead) || !near(got.CacheWrite, want.CacheWrite) {
+			t.Errorf("a million %s tokens of each kind cost %+v, want %+v", id, got, want)
+		}
+	}
+}
+
+func TestAModelThePriceListLacksCostsWhatItsFamilysNewestDoes(t *testing.T) {
+	for id, want := range map[string]float64{
+		"claude-opus-9":     4,
+		"claude-sonnet-9-1": 2,
+		"claude-haiku-9":    0.5,
+		"claude-fable-9":    8,
+		"claude-newname-1":  4,
+	} {
+		if got := CostOf(id, Tokens{Input: 1_000_000}, HourCache); !near(got.Input, want) {
+			t.Errorf("a million %s input tokens cost %v, want %v", id, got.Input, want)
+		}
 	}
 }
 
 func TestARequestLoggedWithoutItsModelCountsAsItsFamilysNewest(t *testing.T) {
-	if got := ModelOf("", Opus); got != "claude-opus-5-5" {
+	if got := ModelOf("", Opus); got != "claude-opus-5-6" {
 		t.Fatalf("ModelOf = %q", got)
 	}
 	if got := ModelOf("claude-opus-5-20260101", Opus); got != "claude-opus-5" {

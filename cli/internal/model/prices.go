@@ -57,10 +57,13 @@ const (
 // prices are Anthropic's list prices, from
 // platform.claude.com/docs/en/about-claude/pricing.
 var prices = map[string]Price{
+	"claude-fable-5-2":  {Input: 8, Output: 40, CacheRead: 0.2},
+	"claude-mythos-5-2": {Input: 8, Output: 40, CacheRead: 0.2},
 	"claude-fable-5-1":  {Input: 10, Output: 50, CacheRead: 0.25},
 	"claude-mythos-5-1": {Input: 10, Output: 50, CacheRead: 0.25},
 	"claude-fable-5":    {Input: 10, Output: 50, CacheRead: 1},
 	"claude-mythos-5":   {Input: 10, Output: 50, CacheRead: 1},
+	"claude-opus-5-6":   {Input: 4, Output: 20, CacheRead: 0.2},
 	"claude-opus-5-5":   {Input: 4, Output: 20, CacheRead: 0.2},
 	"claude-opus-5":     {Input: 5, Output: 25, CacheRead: 0.5},
 	"claude-opus-4-8":   {Input: 5, Output: 25, CacheRead: 0.5},
@@ -69,6 +72,7 @@ var prices = map[string]Price{
 	"claude-opus-4-5":   {Input: 5, Output: 25, CacheRead: 0.5},
 	"claude-opus-4-1":   {Input: 15, Output: 75, CacheRead: 1.5},
 	"claude-opus-4":     {Input: 15, Output: 75, CacheRead: 1.5},
+	"claude-sonnet-5-6": {Input: 2, Output: 10, CacheRead: 0.1},
 	"claude-sonnet-5-5": {Input: 2, Output: 10, CacheRead: 0.1},
 	"claude-sonnet-5":   {Input: 2, Output: 10, CacheRead: 0.2},
 	"claude-sonnet-4-6": {Input: 3, Output: 15, CacheRead: 0.3},
@@ -80,13 +84,13 @@ var prices = map[string]Price{
 	"claude-3-5-haiku": {Input: 0.8, Output: 4, CacheRead: 0.08},
 }
 
-// newest is each family's newest model, which prices a request logged before
-// the log recorded its model.
+// newest is each family's newest model in prices. It prices a request logged
+// before the log recorded its model, and a model prices doesn't list yet.
 var newest = map[Family]string{
-	Opus:   "claude-opus-5-5",
-	Sonnet: "claude-sonnet-5-5",
+	Opus:   "claude-opus-5-6",
+	Sonnet: "claude-sonnet-5-6",
 	Haiku:  "claude-haiku-5-5",
-	Fable:  "claude-fable-5-1",
+	Fable:  "claude-fable-5-2",
 }
 
 var dated = regexp.MustCompile(`-\d{8}$`)
@@ -128,11 +132,16 @@ func ModelOf(modelID string, family Family) string {
 }
 
 // CostOf prices one request's tokens, its cache writes at the rate of the
-// cache they go to. A model with no list price costs nothing.
+// cache they go to. A model prices doesn't list yet costs what its family's
+// newest does, and one of no known family what the newest Opus does.
 func CostOf(modelID string, t Tokens, cache Cache) Cost {
 	p, ok := prices[Canonical(modelID)]
 	if !ok {
-		return Cost{}
+		family := FamilyOf(modelID)
+		if family == "" {
+			family = Opus
+		}
+		p = prices[newest[family]]
 	}
 	if p.Long != nil && t.Input+t.CacheRead+t.CacheWrite > p.LongAbove {
 		p = *p.Long

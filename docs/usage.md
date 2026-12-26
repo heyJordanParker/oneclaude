@@ -138,7 +138,7 @@ Each row is a row of tabs, and the chosen one is underlined.
 
 Each row splits into input, output, cache writes, and cache reads. Then come **Cached**, how much of its input came from the cache, cache reads out of all input; its **Share** of the period's total; and its **Total**, last and in Claude's color, because it matters most. A Cached share under 90% shows in the warning color: it marks conversations and subagents that start cold, and so write their whole prompt to the cache again.
 
-A dollar figure is what the same tokens cost on the Claude API at [Anthropic's list prices](https://platform.claude.com/docs/en/about-claude/pricing), with cache writes at the rate of the cache Claude Code writes them to: the 1-hour rate for a main session, and the 5-minute rate for a subagent. Your subscriptions are flat-priced, so it shows what they give you, not what you pay. A model with no list price adds its tokens and no dollars.
+A dollar figure is what the same tokens cost on the Claude API at [Anthropic's list prices](https://platform.claude.com/docs/en/about-claude/pricing), with cache writes at the rate of the cache Claude Code writes them to: the 1-hour rate for a main session, and the 5-minute rate for a subagent. Your subscriptions are flat-priced, so it shows what they give you, not what you pay. A model newer than your oneclaude counts at the price of the newest model of its family that oneclaude knows, until an update brings its own price.
 
 A Sidebar narrower than the table leaves out the four token kinds.
 
