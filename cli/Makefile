@@ -53,8 +53,16 @@ $(EMBEDDED): build
 test: $(EMBEDDED)
 	$(GO) test -race ./...
 
-# check runs every test and check of the repository. make -j2 runs its halves at once.
-check: test mod-check
+# check runs every test and check of the repository. make -j2 runs its halves at
+# once. It ends with the work of each half in processor seconds, which the other
+# programs on the computer don't change.
+check: timed-test timed-mod-check
+	@awk '{ printf "make %s: %.1f processor seconds\n", $$1, $$2 + $$3 }' $(^:timed-%=../.target/time-%)
+
+# make keeps its own pipes on low file descriptors, so the half's errors pass on 9.
+timed-%:
+	@mkdir -p ../.target
+	@bash -c 'TIMEFORMAT="$* %U %S"; { time $(MAKE) --no-print-directory $* 2>&9; } 9>&2 2>../.target/time-$*'
 
 mod-check:
 	cd .. && cmod check .

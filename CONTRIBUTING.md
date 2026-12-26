@@ -53,6 +53,8 @@ It runs these two at once:
 - `make -C cli test` builds the routing plugin, copies it into `cli/cmd/oneclaude/` where the program embeds it, and runs every Go test with the race detector. The routing tests start a CLIProxyAPI and a stand-in for Anthropic of their own, on free ports and in a temporary folder, and no request leaves your computer. A bare `go test ./...` fails until that copy exists.
 - `cmod check .` checks the mod's layout, steps, and imports, validates it with Claude Code, type-checks and lints it, and runs `bun test`. It has Claude Code write `.claude-plugin/types/`, which git ignores, when it is missing.
 
+It ends with the processor seconds of each, added over all cores. That number changes with the code and not with what else your computer runs, so it is the one to compare. It leaves out the time a test waits.
+
 ## Test against a dev proxy
 
 The dev proxy is a second CLIProxyAPI on port 8318, which talks to a stand-in for Anthropic on port 8319, so a session you watch never spends a real account. Run each command from the repository root, in its own terminal:
