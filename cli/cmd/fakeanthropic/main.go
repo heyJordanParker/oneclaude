@@ -3,6 +3,7 @@
 // Each API key is one account with its own weekly usage. A prompt containing
 // "throttle" gets a 429 with no usage headers, "oauthrefused" the 403 Anthropic
 // sends an organization that allows no OAuth login, and "slow" streams for 6s.
+// It answers /responses as OpenAI does, for the dev proxy's Codex account.
 package main
 
 import (
@@ -37,6 +38,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8319", "listen address")
 	flag.Parse()
 	http.HandleFunc("/v1/messages", messages)
+	http.HandleFunc("/responses", responses)
 	http.HandleFunc("/served", func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -58,6 +60,11 @@ func main() {
 		}
 		http.DefaultServeMux.ServeHTTP(w, r)
 	})))
+}
+
+func responses(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	_, _ = io.WriteString(w, "event: response.completed\ndata: "+`{"type":"response.completed","response":{"id":"resp_fake","object":"response","status":"completed","model":"gpt-6.1-terra","output":[{"type":"message","id":"msg_fake","role":"assistant","status":"completed","content":[{"type":"output_text","text":"ok","annotations":[]}]}],"usage":{"input_tokens":1000,"input_tokens_details":{"cached_tokens":800},"output_tokens":50,"output_tokens_details":{"reasoning_tokens":20},"total_tokens":1050}}}`+"\n\n")
 }
 
 func messages(w http.ResponseWriter, r *http.Request) {

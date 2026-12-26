@@ -207,17 +207,17 @@ func (p *Plugin) updateAccounts(files []HostAuthFileEntry) {
 		if isProvider(f, claudeProvider) {
 			claude[f.ID] = true
 		}
-		if f.Disabled {
-			continue
-		}
 		if isProvider(f, codexProvider) {
 			listed[f.ID] = true
 			c, ok := p.codex[f.ID]
-			if !ok {
-				c = &codexAccount{}
+			if !ok || f.Disabled {
+				c = &codexAccount{disabled: f.Disabled}
 				p.codex[f.ID] = c
 			}
-			c.AuthIndex, c.Name = f.AuthIndex, accountName(f)
+			c.AuthIndex, c.Name, c.disabled = f.AuthIndex, accountName(f), f.Disabled
+			continue
+		}
+		if f.Disabled {
 			continue
 		}
 		if !isProvider(f, claudeProvider) {
@@ -618,7 +618,7 @@ func (p *Plugin) refreshOne(now time.Time) {
 			break
 		}
 		usageDue := !c.known || now.Sub(c.weekly.ObservedAt) > s.PollInterval
-		if c.AuthIndex != "" && usageDue && now.Sub(p.failedAt[id+"#codex"]) >= retryFailures {
+		if !c.disabled && c.AuthIndex != "" && usageDue && now.Sub(p.failedAt[id+"#codex"]) >= retryFailures {
 			next = &reading{id: id, index: c.AuthIndex, url: codexUsageURL, attempt: id + "#codex", codex: true}
 		}
 	}

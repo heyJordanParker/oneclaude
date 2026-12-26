@@ -50,12 +50,16 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 		modelID = req.Model
 	}
 	s := p.settings()
-	if !s.Enabled || !model.IsClaude(modelID) {
+	if !s.Enabled {
 		return okEnvelope(RequestInterceptResponse{ClearHeaders: bridgeHeaders})
 	}
 	id := session.FromRequest(req.Headers, req.Body)
-	family := model.FamilyOf(modelID)
 	now := p.now()
+	if !model.IsClaude(modelID) {
+		p.await(req, request{id: id, at: now})
+		return okEnvelope(RequestInterceptResponse{ClearHeaders: bridgeHeaders})
+	}
+	family := model.FamilyOf(modelID)
 	key := id.Key()
 
 	if id.Subagent() && s.LimitsOn {
@@ -107,23 +111,30 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 		headers.Set(headerPrompts, strings.Join(marked, " "))
 	}
 
-	if rid := requestKey(req.TraceID, req.RequestID); rid != "" {
-		p.mu.Lock()
-		p.requests[rid] = request{id: id, key: key, cacheKey: cacheKey, family: family, at: now}
-		if len(p.requests) > 20000 {
-			for rid, r := range p.requests {
-				if now.Sub(r.at) > 30*time.Minute {
-					delete(p.requests, rid)
-				}
-			}
-		}
-		p.mu.Unlock()
-	}
+	p.await(req, request{id: id, key: key, cacheKey: cacheKey, family: family, at: now})
 	headers.Set(headerFamily, string(family))
 	if key != "" {
 		headers.Set(headerKey, key)
 	}
 	return okEnvelope(RequestInterceptResponse{ClearHeaders: cleared, Headers: headers, Body: body})
+}
+
+// await keeps who sent an intercepted request until its usage arrives.
+func (p *Plugin) await(req RequestInterceptRequest, r request) {
+	rid := requestKey(req.TraceID, req.RequestID)
+	if rid == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.requests[rid] = r
+	if len(p.requests) > 20000 {
+		for rid, old := range p.requests {
+			if r.at.Sub(old.at) > 30*time.Minute {
+				delete(p.requests, rid)
+			}
+		}
+	}
 }
 
 // poolFull reports whether every known account is at its limit for family.
@@ -514,21 +525,47 @@ func networkCause(err string) string {
 	return cmp.Or(strings.TrimSpace(err), "no answer came")
 }
 
+// observe logs a request an account answered, and keeps what the answer says
+// of the account when it is a Claude one.
 func (p *Plugin) observe(rec UsageRecord) {
-	if rec.Provider != claudeProvider || rec.AuthID == "" {
+	if rec.AuthID == "" {
 		return
 	}
-	s := p.settings()
-	now := p.now()
+	switch rec.Provider {
+	case claudeProvider:
+		r, tracked := p.awaited(rec)
+		p.observeClaude(rec, r, tracked)
+	case codexProvider:
+		r, _ := p.awaited(rec)
+		d := rec.Detail
+		p.logRequest(rec, r, requestLine{At: p.now(), Tokens: model.Tokens{
+			// OpenAI counts the tokens read from and written to its cache as
+			// input too, and Anthropic counts each apart.
+			Input:      max(0, d.InputTokens-d.CacheReadTokens-d.CacheCreationTokens),
+			Output:     d.OutputTokens,
+			CacheRead:  d.CacheReadTokens,
+			CacheWrite: d.CacheCreationTokens,
+		}})
+	}
+}
+
+// awaited is the intercepted request an answer belongs to.
+func (p *Plugin) awaited(rec UsageRecord) (request, bool) {
 	rid := requestKey(rec.TraceID, rec.RequestID)
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	r, tracked := p.requests[rid]
 	// The proxy sends a failed request again, on another account too, under
 	// the same trace id, so only an answer ends it.
 	if !rec.Failed {
 		delete(p.requests, rid)
 	}
-	p.mu.Unlock()
+	return r, tracked
+}
+
+func (p *Plugin) observeClaude(rec UsageRecord, r request, tracked bool) {
+	s := p.settings()
+	now := p.now()
 	family := r.family
 	if family == "" {
 		family = model.FamilyOf(rec.Model)
@@ -649,28 +686,13 @@ func (p *Plugin) observe(rec UsageRecord) {
 		}
 	}
 
-	agentType, project, folder := p.placeOf(r.id.Session, r.id.Agent, r.id.Type)
-	if project == "" {
-		project = r.id.Project
-	}
 	line := requestLine{
 		At:             now,
-		Session:        r.id.Session,
 		CacheKey:       r.cacheKey,
 		Plan:           plan,
-		Model:          modelID,
 		Family:         family,
-		Account:        p.hash(rec.AuthID),
-		Subagent:       r.id.Subagent(),
-		Agent:          agentType,
-		Project:        project,
-		Folder:         folder,
 		Agents:         agents,
-		Outcome:        outcome,
-		Status:         rec.Failure.StatusCode,
 		RetryOfFailure: retry,
-		LatencyMS:      rec.Latency.Milliseconds(),
-		FirstTokenMS:   rec.TTFT.Milliseconds(),
 		Tokens: model.Tokens{
 			Input:      rec.Detail.InputTokens,
 			Output:     rec.Detail.OutputTokens,
@@ -682,6 +704,24 @@ func (p *Plugin) observe(rec UsageRecord) {
 		used := weekly.Used
 		line.WeeklyAfter = &used
 	}
+	p.logRequest(rec, r, line)
+}
+
+// logRequest completes line with what every provider's answer says, and adds
+// it to the request log and the usage counted from it.
+func (p *Plugin) logRequest(rec UsageRecord, r request, line requestLine) {
+	agentType, project, folder := p.placeOf(r.id.Session, r.id.Agent, r.id.Type)
+	line.Session = r.id.Session
+	line.Model = model.Canonical(rec.Model)
+	line.Account = p.hash(rec.AuthID)
+	line.Subagent = r.id.Subagent()
+	line.Agent = agentType
+	line.Project = cmp.Or(project, r.id.Project)
+	line.Folder = folder
+	line.Outcome = outcomeOf(rec)
+	line.Status = rec.Failure.StatusCode
+	line.LatencyMS = rec.Latency.Milliseconds()
+	line.FirstTokenMS = rec.TTFT.Milliseconds()
 	p.mu.Lock()
 	p.history.add(line, true, true)
 	log := p.log

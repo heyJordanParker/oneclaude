@@ -63,9 +63,11 @@ export type LogEntry = {
   readonly text: string
 }
 
-// A Codex account the proxy holds. oneclaude routes none of its requests and
-// shows only its weekly usage.
+// A Codex account the proxy holds. oneclaude routes none of its requests. It
+// shows its weekly usage, and usage() and history() count its requests, which
+// history() finds by its auth_index.
 export type Codex = {
+  readonly auth_index?: string
   readonly name: string
   readonly known: boolean
   readonly used: number

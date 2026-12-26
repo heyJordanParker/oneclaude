@@ -5,7 +5,8 @@ import (
 	"strings"
 )
 
-// Tokens are one request's tokens by kind, as Anthropic counts them.
+// Tokens are one request's tokens by kind, as Anthropic counts them: each
+// token is of one kind.
 type Tokens struct {
 	Input      int64 `json:"input"`
 	Output     int64 `json:"output"`
@@ -54,8 +55,9 @@ const (
 	HourCache       Cache = 2
 )
 
-// prices are Anthropic's list prices, from
-// platform.claude.com/docs/en/about-claude/pricing.
+// prices are the list prices of Anthropic, from
+// platform.claude.com/docs/en/about-claude/pricing, and of OpenAI, from
+// developers.openai.com/api/docs/pricing.
 var prices = map[string]Price{
 	"claude-fable-5-2":  {Input: 8, Output: 40, CacheRead: 0.2},
 	"claude-mythos-5-2": {Input: 8, Output: 40, CacheRead: 0.2},
@@ -82,6 +84,43 @@ var prices = map[string]Price{
 		LongAbove: 100_000, Long: &Price{Input: 0.5, Output: 2.5, CacheRead: 0.05}},
 	"claude-haiku-4-5": {Input: 1, Output: 5, CacheRead: 0.1},
 	"claude-3-5-haiku": {Input: 0.8, Output: 4, CacheRead: 0.08},
+
+	"gpt-6.3-astra": gpt(8, 40, 0.4),
+	"gpt-6.2-astra": gpt(8, 40, 0.4),
+	"gpt-6-astra":   gpt(10, 50, 1),
+	"gpt-6.2-sol":   gpt(2, 10, 0.1),
+	"gpt-6.1-sol":   gpt(2, 10, 0.1),
+	"gpt-6-sol":     gpt(2, 10, 0.2),
+	"gpt-6.1-terra": gpt(1, 5, 0.05),
+	"gpt-6-luna":    gpt(0.1, 0.5, 0.01),
+	"gpt-5.6-sol":   gpt(5, 30, 0.5),
+	"gpt-5.6-terra": gpt(2, 12, 0.2),
+	"gpt-5.6-luna":  gpt(0.2, 1.2, 0.02),
+	"gpt-5.5":       gpt(5, 30, 0.5),
+	"gpt-5.4":       gpt(2.5, 15, 0.25),
+	"gpt-5.4-mini":  {Input: 0.75, Output: 4.5, CacheRead: 0.075},
+	"gpt-5.3-codex": {Input: 1.75, Output: 14, CacheRead: 0.175},
+	"gpt-5.2":       {Input: 1.75, Output: 14, CacheRead: 0.175},
+	"gpt-5.1":       {Input: 1.25, Output: 10, CacheRead: 0.125},
+}
+
+// gpt is the price of a GPT model, which doubles over 272,000 prompt tokens,
+// and there costs half as much again for output.
+func gpt(input, output, cacheRead float64) Price {
+	return Price{Input: input, Output: output, CacheRead: cacheRead,
+		LongAbove: 272_000, Long: &Price{Input: 2 * input, Output: 1.5 * output, CacheRead: 2 * cacheRead}}
+}
+
+// newestGPT is the newest GPT model in prices of each tier OpenAI names.
+var newestGPT = map[string]string{
+	"astra": "gpt-6.3-astra",
+	"sol":   "gpt-6.2-sol",
+	"terra": "gpt-6.1-terra",
+	"luna":  "gpt-6-luna",
+}
+
+func isGPT(modelID string) bool {
+	return strings.HasPrefix(Canonical(modelID), "gpt-")
 }
 
 // newest is each family's newest model in prices. It prices a request logged
@@ -105,9 +144,16 @@ func Canonical(modelID string) string {
 	return dated.ReplaceAllString(id, "")
 }
 
-// Label names a model as Anthropic does: claude-opus-5-5 is Opus 5.5, and
-// claude-3-5-haiku is Haiku 3.5.
+// Label names a model as its maker does: claude-opus-5-5 is Opus 5.5,
+// claude-3-5-haiku is Haiku 3.5, and gpt-6.1-terra is GPT-6.1 Terra.
 func Label(modelID string) string {
+	if version, isGPT := strings.CutPrefix(modelID, "gpt-"); isGPT {
+		words := strings.Split(version, "-")
+		for i, word := range words[1:] {
+			words[i+1] = strings.ToUpper(word[:min(1, len(word))]) + word[min(1, len(word)):]
+		}
+		return "GPT-" + strings.Join(words, " ")
+	}
 	var words, version []string
 	for _, part := range strings.Split(strings.TrimPrefix(modelID, "claude-"), "-") {
 		if part == "" {
@@ -133,10 +179,24 @@ func ModelOf(modelID string, family Family) string {
 
 // CostOf prices one request's tokens, its cache writes at the rate of the
 // cache they go to. A model prices doesn't list yet costs what its family's
-// newest does, and one of no known family what the newest Opus does.
+// newest does, and one of no known family what the newest Opus does. A GPT
+// model costs what its tier's newest does, and one of no known tier what the
+// newest Sol does.
 func CostOf(modelID string, t Tokens, cache Cache) Cost {
 	p, ok := prices[Canonical(modelID)]
-	if !ok {
+	switch {
+	case isGPT(modelID):
+		// OpenAI keeps its cache for 30 minutes, at the rate Anthropic takes
+		// for 5.
+		cache = FiveMinuteCache
+		if !ok {
+			tier := modelID[strings.LastIndex(modelID, "-")+1:]
+			if _, known := newestGPT[tier]; !known {
+				tier = "sol"
+			}
+			p = prices[newestGPT[tier]]
+		}
+	case !ok:
 		family := FamilyOf(modelID)
 		if family == "" {
 			family = Opus

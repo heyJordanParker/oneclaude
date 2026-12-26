@@ -501,6 +501,33 @@ func TestDevProxyAProgramOutsideClaudeCodeNamesItsProject(t *testing.T) {
 	}
 }
 
+func TestDevProxyCountsARequestToAGPTModel(t *testing.T) {
+	devOnly(t)
+	project := fmt.Sprintf("blueprint-%d", rand.Int())
+	req, _ := http.NewRequest("POST", devProxy+"/v1/responses", strings.NewReader(`{"model":"gpt-6.1-terra","input":"hi"}`))
+	req.Header.Set("Authorization", "Bearer dev-client")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("OpenAI-Project", project)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("the request to GPT = %d %s", resp.StatusCode, body)
+	}
+	page, err := http.Get(devProxy + "/v0/resource/plugins/oneclaude/usage.json?period=today&by=model&project=" + project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	usage, _ := io.ReadAll(page.Body)
+	_ = page.Body.Close()
+	if !strings.Contains(string(usage), `"label":"GPT-6.1 Terra","tokens":{"input":200,"output":50,"cache_read":800,"cache_write":0}`) {
+		t.Fatalf("%s by model = %s", project, usage)
+	}
+}
+
 func TestDevProxyReportsAThrottle(t *testing.T) {
 	devOnly(t)
 	if code := devStatus(t, fmt.Sprintf("throttle-%d", rand.Int()), "", "claude-opus-5-5", "throttle"); code != 429 {

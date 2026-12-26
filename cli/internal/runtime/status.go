@@ -208,6 +208,7 @@ func (p *Plugin) changed(blocks bool) {
 }
 
 type CodexStatus struct {
+	AuthIndex string     `json:"auth_index,omitempty"`
 	Name      string     `json:"name"`
 	Known     bool       `json:"known"`
 	Used      float64    `json:"used"`
@@ -496,7 +497,10 @@ func (p *Plugin) Status() Status {
 	}
 	for _, id := range slices.Sorted(maps.Keys(p.codex)) {
 		c := p.codex[id]
-		row := CodexStatus{Name: c.Name, Known: c.known}
+		if c.disabled {
+			continue
+		}
+		row := CodexStatus{AuthIndex: c.AuthIndex, Name: c.Name, Known: c.known}
 		if c.known {
 			w, projected := c.weekly.Now(now)
 			row.Used, row.Projected, row.Empty = w.Used, projected, w.Spent()
@@ -580,13 +584,29 @@ func (p *Plugin) accountList() []model.Account {
 	return accounts
 }
 
+// loggedAccounts are the accounts whose requests the log holds, by the hash it
+// names each with. A Codex account's name says so, because a Claude account
+// can have the same one.
+func (p *Plugin) loggedAccounts() map[string]model.Account {
+	logged := map[string]model.Account{}
+	for _, a := range p.accountList() {
+		logged[p.hash(a.ID)] = a
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for id, c := range p.codex {
+		logged[hashOf(p.salt, id)] = model.Account{ID: id, AuthIndex: c.AuthIndex, Name: c.Name + " (Codex)"}
+	}
+	return logged
+}
+
 func (p *Plugin) History() History {
 	p.readRequestLog()
 	now := p.now()
 	cutoff := now.Add(-historyWindow).Truncate(time.Hour)
 	rows := map[string]AccountHistory{}
-	for _, a := range p.accountList() {
-		rows[p.hash(a.ID)] = AccountHistory{Name: a.Name, AuthIndex: a.AuthIndex, Hours: []HourHistory{}}
+	for account, a := range p.loggedAccounts() {
+		rows[account] = AccountHistory{Name: a.Name, AuthIndex: a.AuthIndex, Hours: []HourHistory{}}
 	}
 	hist := History{Now: now, Accounts: make([]AccountHistory, 0, len(rows))}
 	p.mu.Lock()
