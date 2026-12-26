@@ -76,3 +76,33 @@ func TestARequestLoggedWithoutItsModelCountsAsItsFamilysNewest(t *testing.T) {
 		t.Fatalf("ModelOf = %q", got)
 	}
 }
+
+func TestAGPTModelCostsOpenAIsListPrice(t *testing.T) {
+	short, long := Tokens{Input: 100_000, Output: 100_000, CacheRead: 100_000, CacheWrite: 72_000}, Tokens{Input: 100_001, Output: 100_000, CacheRead: 100_000, CacheWrite: 72_000}
+	for id, want := range map[string][2]Cost{
+		"gpt-6.1-terra": {{Input: 0.1, Output: 0.5, CacheRead: 0.005, CacheWrite: 0.09}, {Input: 0.200002, Output: 0.75, CacheRead: 0.01, CacheWrite: 0.18}},
+		"gpt-6-luna":    {{Input: 0.01, Output: 0.05, CacheRead: 0.001, CacheWrite: 0.009}, {Input: 0.0200002, Output: 0.075, CacheRead: 0.002, CacheWrite: 0.018}},
+		"gpt-7-terra":   {{Input: 0.1, Output: 0.5, CacheRead: 0.005, CacheWrite: 0.09}, {Input: 0.200002, Output: 0.75, CacheRead: 0.01, CacheWrite: 0.18}},
+		"gpt-7":         {{Input: 0.2, Output: 1, CacheRead: 0.01, CacheWrite: 0.18}, {Input: 0.400004, Output: 1.5, CacheRead: 0.02, CacheWrite: 0.36}},
+	} {
+		for i, tokens := range []Tokens{short, long} {
+			got := CostOf(id, tokens, HourCache)
+			if !near(got.Input, want[i].Input) || !near(got.Output, want[i].Output) || !near(got.CacheRead, want[i].CacheRead) || !near(got.CacheWrite, want[i].CacheWrite) {
+				t.Errorf("%s: %+v cost %+v, want %+v", id, tokens, got, want[i])
+			}
+		}
+	}
+}
+
+func TestAModelIsNamedAsItsMakerNamesIt(t *testing.T) {
+	for id, want := range map[string]string{
+		"claude-opus-5-6":  "Opus 5.6",
+		"claude-3-5-haiku": "Haiku 3.5",
+		"gpt-6.1-terra":    "GPT-6.1 Terra",
+		"gpt-5.5":          "GPT-5.5",
+	} {
+		if got := Label(id); got != want {
+			t.Errorf("Label(%q) = %q, want %q", id, got, want)
+		}
+	}
+}

@@ -29,6 +29,13 @@ api-keys:
       keys:
         - api-key: "fake-key-a"
         - api-key: "fake-key-b"
+  codex:
+    - name: fake
+      base-url: "http://127.0.0.1:8319"
+      models:
+        - name: "gpt-6.1-terra"
+      keys:
+        - api-key: "fake-key-codex"
 
 observability:
   logs:

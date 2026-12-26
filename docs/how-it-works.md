@@ -68,7 +68,7 @@ The proxy renews a Claude login 4 hours before it runs out. After a failed renew
 
 oneclaude watches the folder that holds the proxy's logins, which the install names in its `auth-dir` setting ([Configuration](configuration.md#auth-dir)). When a login file is written, added or removed, as a sign-in does, it lists the accounts again, drops an account whose file is gone, clears the proxy's blocks on a signed-out or refused account whose login changed, and reads the usage at once of each account that is signed out, refused, not read yet, or whose login a request found rejected. The proxy lists a new login only once its own watch read the file, so oneclaude asks it again until it does, for up to 2 seconds. So a new account joins the others, and an account you sign in again shows signed in under the prompt, within a second. A write that comes as several file events counts once.
 
-oneclaude routes no Codex requests. It reads each Codex account's weekly usage from ChatGPT's usage endpoint, `chatgpt.com/backend-api/wham/usage`, so the Accounts tab can show it beside the Claude accounts.
+oneclaude routes no Codex requests, and logs each one a Codex account answered, for [Usage](usage.md#usage). It reads each Codex account's weekly usage from ChatGPT's usage endpoint, `chatgpt.com/backend-api/wham/usage`, so the Accounts tab can show it beside the Claude accounts.
 
 ## Blocks
 

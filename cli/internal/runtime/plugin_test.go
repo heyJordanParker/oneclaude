@@ -1200,6 +1200,103 @@ func TestUsageCountsAProgramOutsideClaudeCodeUnderTheProjectItNames(t *testing.T
 	check(reloaded, "read back from the log")
 }
 
+// proxyWithAdaTwice lists a Claude and a Codex account of one address, the
+// Codex one disabled once off is set.
+func proxyWithAdaTwice(off *atomic.Bool) HostFunc {
+	return func(method string, _ []byte) ([]byte, error) {
+		if method == MethodHostAuthList {
+			return okEnvelope(HostAuthListResponse{Files: []HostAuthFileEntry{
+				{ID: "claude-ada@example.com.json", AuthIndex: "a1", Type: "claude", Email: "ada@example.com"},
+				{ID: "codex-ada@example.com-pro.json", AuthIndex: "c1", Type: "codex", Email: "ada@example.com", Disabled: off.Load()},
+			}})
+		}
+		return okEnvelope(emptyResult)
+	}
+}
+
+func TestUsageCountsARequestToAGPTModel(t *testing.T) {
+	t.Parallel()
+	var off atomic.Bool
+	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + t.TempDir())})
+	load := func(at time.Time) *Plugin {
+		p := New(Options{Name: "oneclaude", NoPoller: true, Host: proxyWithAdaTwice(&off), Now: func() time.Time { return at }})
+		p.Call(MethodPluginRegister, cfg)
+		call[ManagementRegistrationResponse](t, p, MethodManagementRegister, ManagementRegistrationRequest{BasePath: "/v0/management", ResourceBasePath: "/v0/resource/plugins/oneclaude"})
+		if err := p.list(); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := load(testNow)
+	sendRecord(t, p, sessionRecord{Session: "s1", Project: "/Users/turing/dent-design", Repository: "dent"})
+	send(t, p, "r1", "s1", "", "claude-opus-5-6", []string{"claude-ada@example.com.json"}, nil, 200)
+	sendGPT := func(rid, session, project string, failed UsageFailure, detail UsageDetail) {
+		headers := agentHeaders(session, "")
+		headers.Set("OpenAI-Project", project)
+		in := call[RequestInterceptResponse](t, p, MethodRequestInterceptBefore, RequestInterceptRequest{RequestID: "client-" + rid, TraceID: rid, Model: "gpt-6.1-terra", Headers: headers})
+		if len(in.Headers) != 0 || in.Body != nil || in.Terminate {
+			t.Fatalf("a request to GPT went out changed: %+v", in)
+		}
+		call[struct{}](t, p, MethodUsageHandle, UsageRecord{RequestID: "attempt-" + rid, TraceID: rid, Provider: "codex", Model: "gpt-6.1-terra", AuthID: "codex-ada@example.com-pro.json", Failed: failed.StatusCode != 0, Failure: failed, Detail: detail})
+	}
+	before, _ := json.Marshal(p.Status().Accounts)
+	sendGPT("g1", "", "blueprint", UsageFailure{}, UsageDetail{InputTokens: 1000, OutputTokens: 50, CacheReadTokens: 700, CacheCreationTokens: 100})
+	sendGPT("g2", "s1", "", UsageFailure{}, UsageDetail{InputTokens: 10, OutputTokens: 5})
+	sendGPT("g3", "", "blueprint", UsageFailure{StatusCode: 500, Body: "broken"}, UsageDetail{})
+	sendGPT("g4", "", "blueprint", UsageFailure{StatusCode: 401, Body: "signed out"}, UsageDetail{})
+	if after, _ := json.Marshal(p.Status().Accounts); string(after) != string(before) || len(p.Status().Log) != 0 {
+		t.Fatalf("requests to GPT changed the Claude account from %s to %s, with the log %+v", before, after, p.Status().Log)
+	}
+
+	check := func(p *Plugin, when string) {
+		t.Helper()
+		row := func(by, label string) UsageRow {
+			t.Helper()
+			for _, row := range usageOf(t, p, "today", by).Rows {
+				if row.Label == label {
+					return row
+				}
+			}
+			t.Fatalf("%s: usage by %s has no row %q: %+v", when, by, label, usageOf(t, p, "today", by).Rows)
+			return UsageRow{}
+		}
+		if got, want := row("project", "blueprint").Tokens, (model.Tokens{Input: 200, Output: 50, CacheRead: 700, CacheWrite: 100}); got != want {
+			t.Fatalf("%s: blueprint used %+v, want %+v", when, got, want)
+		}
+		for by, label := range map[string]string{"model": "GPT-6.1 Terra", "account": "ada (Codex)"} {
+			if got := row(by, label).Tokens.Output; got != 55 {
+				t.Fatalf("%s: %s has %d output tokens, want 55", when, label, got)
+			}
+		}
+		if got := row("worktree", "dent/dent-design").Tokens.Output; got < 5 {
+			t.Fatalf("%s: dent/dent-design has %d output tokens, want the GPT request's 5", when, got)
+		}
+		requests := map[string]int{}
+		for _, a := range p.History().Accounts {
+			for _, h := range a.Hours {
+				requests[a.Name+" "+a.AuthIndex] += h.Requests
+			}
+		}
+		if requests["ada a1"] != 1 || requests["ada (Codex) c1"] != 4 {
+			t.Fatalf("%s: requests by account = %v, want 1 of ada and 4 of ada (Codex)", when, requests)
+		}
+	}
+	check(p, "live")
+	off.Store(true)
+	if err := p.list(); err != nil {
+		t.Fatal(err)
+	}
+	if codex := p.Status().Codex; len(codex) != 0 {
+		t.Fatalf("status shows a disabled Codex account: %+v", codex)
+	}
+	check(p, "with the Codex account off")
+	p.Shutdown()
+
+	reloaded := load(testNow.Add(time.Minute))
+	defer reloaded.Shutdown()
+	check(reloaded, "read back from the log")
+}
+
 func TestUsageKeepsNinetyDaysAndPricesALineWithoutItsModelAsItsFamilysNewest(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -1482,7 +1579,7 @@ func TestStatusShowsACodexAccountsWeeklyUsageApartFromThePool(t *testing.T) {
 		t.Fatalf("codex = %+v", st.Codex)
 	}
 	codex := st.Codex[0]
-	if codex.Name != "ada" || !codex.Known || codex.Used != 0.23 || codex.ResetsAt == nil || !codex.ResetsAt.Equal(testNow.Add(50*time.Hour)) || codex.Empty {
+	if codex.Name != "ada" || codex.AuthIndex != "c1" || !codex.Known || codex.Used != 0.23 || codex.ResetsAt == nil || !codex.ResetsAt.Equal(testNow.Add(50*time.Hour)) || codex.Empty {
 		t.Fatalf("codex account = %+v", codex)
 	}
 	if st.Pool.Accounts != 0 || len(st.Accounts) != 0 {

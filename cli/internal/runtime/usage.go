@@ -103,8 +103,8 @@ func (p *Plugin) Usage(period, by, units, project string) UsageTable {
 	kept := today.AddDate(0, 0, 1-daysKept).Format(dayLayout)
 
 	names := map[string]string{}
-	for _, a := range p.accountList() {
-		names[p.hash(a.ID)] = a.Name
+	for account, a := range p.loggedAccounts() {
+		names[account] = a.Name
 	}
 	table := UsageTable{Today: today.Format(dayLayout)}
 	rows := map[string]*UsageRow{}

@@ -92,10 +92,12 @@ func (a *accountState) loginFails() bool {
 }
 
 // codexAccount is a Codex account the proxy holds. oneclaude routes none of
-// its requests and reads only its weekly usage, so the Accounts tab can show it.
+// its requests. It reads its weekly usage, so the Accounts tab can show it,
+// and logs its requests, whose usage keeps its name while it is disabled.
 type codexAccount struct {
 	Name      string
 	AuthIndex string
+	disabled  bool
 	weekly    model.Weekly
 	known     bool
 }
