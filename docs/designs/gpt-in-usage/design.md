@@ -7,6 +7,11 @@
 - "accurate data": the table's rows and totals hold every request the proxy answered. It holds none to a GPT model.
 
 ## Related requests
+> my codex account is 100% not visible right now (& we should be able to show the same kind of data for it, even if we're not & should not be doing any fancy routing there)
+> <cite>Jordan, 2026-10-16, on the accounts screen</cite>
+
+- The Codex account shows the data a Claude account shows, its requests' usage included. Its requests stay unrouted.
+
 > sure but we want a breakdown by worktree too. build it
 > <cite>Jordan, 2026-12-26, on the usage by project</cite>
 
@@ -138,3 +143,4 @@ none
 
 ## Revisions
 1. The first.
+2. Jordan's words of 2026-10-16 on his Codex account.
