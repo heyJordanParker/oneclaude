@@ -7,7 +7,7 @@ Jordan, 2026-12-12, on the proposal "oneclaude places each request on the accoun
 >
 > (finish eveyrhting; don't ask me to babysit pushing, releases, commits, etc; that's not necessary now)
 
-That proposal named three cases oneclaude got wrong. Version 0.13.0 fixed the first two, forks and mods that share a prompt. This design builds the third: "A session that changes its prompt. The session keeps its account even though the cached prompt no longer matches."
+That proposal named three cases oneclaude got wrong, and its last revision still kept a running session on its account. Version 0.13.0 fixed the first two, forks and mods that share a prompt. This design builds the third: "A session that changes its prompt. The session keeps its account even though the cached prompt no longer matches."
 
 ## Related requests
 Jordan, 2026-12-12, on the same proposal:
@@ -26,6 +26,25 @@ Jordan, 2026-12-12:
 
 No mod has to send anything new for this.
 
+Jordan, 2026-10-06, on the scheduler he wanted:
+
+> – that has sticky sessions – a session should "prefer" the account it started with where reasonable to optimize for cache reuse (switching accounts resends the full sessions context & gets charged extra)
+
+A session still prefers its account. It moves only to one that cached more of its messages, so less is sent again. At a turn whose view only another account has, its own cache is worth nothing, as if it had expired.
+
+Jordan, 2026-10-15, on a conversation that keeps its account even over the limit:
+
+> why?
+> I had to turn the subagents follow the main agent thing in the cli proxy too because that way one longer session was hogging ONE account completely & hitting api limits by itself.
+
+No session moves to an account at its agent limit, and a subagent with a prompt of its own still goes where the shares say.
+
+Jordan, 2026-12-12, on a branched child that another account has to cache again:
+
+> I don't like that; can we get those to share an account
+
+This design ends that case for branches that already run.
+
 ## Problem
 An agent with totalrecall answers in several sessions, its branches, which all start with the same view of one chat. When the branches run on two accounts, each account writes that view into its own cache.
 
@@ -38,7 +57,7 @@ The request log of that day has 135 turns that began within an hour of the sessi
 2. The branch never came back, because `pick` keeps a conversation on its account until it was idle for an hour, whatever that account has cached of the prompt.
 3. With totalrecall, a new turn drops the steps of the last one. So the session's own part of the cache is worth nothing at a turn's start, and only the shared view counts.
 
-**Root cause:** the decision that a conversation keeps its account until its cache expired. It takes a conversation's cache to be its own and to last an hour. A prompt that changes, or that sessions share, breaks both. The approved proposal placed each request, and version 0.13.0 placed only new conversations.
+**Root cause:** the decision that a conversation keeps its account until its cache expired. It takes a conversation's cache to be its own and to last an hour. A prompt that changes, or that sessions share, breaks both. Jordan approved the goal on 12-12. The text he approved kept a running conversation on its account, and version 0.13.0 built that. Moving a running one is the orchestrator's decision here.
 **Also causes:** nothing else found, in the Board's threads or this project's designs.
 **Proof:** the log lines above. A test sends the same requests with the change and without it. Without it, the strayed session stays away from the new view. With it, the session goes to the account that cached it.
 **Decided by:** oneclaude's orchestrator
@@ -99,13 +118,7 @@ Time: each request is fingerprinted today, and that work stays the same. The loo
 4. Today's Architecture supports it once `Caches` keeps every account that cached a start.
 5. No call is added. The mods' `x-oneclaude-cache-key` keeps its meaning.
 
-This Decision replaces `0002-a-conversation-keeps-its-account.md`, which held only while a conversation's cache was its own:
-
-> # A conversation runs where most of its prompt is cached, and never changes provider
->
-> Each account has its own cache, and a prompt an account has not cached is paid for at full price. So each request goes to the account that cached the longest start of its prompt, while that account has room. A conversation stays on its account on a tie, and until it was idle for an hour when no account cached its prompt. It never moves between Claude and Codex.
->
-> Rejected: a conversation that keeps its account whatever its prompt is, because sessions that share a prompt then write it once on each account. Rejected: the best account by quota for each request, because each move sends the whole prompt again.
+The rule is written in the Decision [a conversation runs where its prompt is cached](../../architecture/decisions/0002-a-conversation-runs-where-its-prompt-is-cached.md), in place of the one that a conversation keeps its account until its cache expired. That one held only while a conversation's cache was its own.
 
 ## The proxy plugin, `cli/internal/runtime`
 ### Capabilities
@@ -134,7 +147,7 @@ No change. `docs/filters.md` says that a session "stays on its account", and wil
 - CLIProxyAPI, which asks the plugin for each request's account
 
 ## Related work
-Decisions: [a conversation keeps its account](../../architecture/decisions/0002-a-conversation-keeps-its-account.md), replaced here. [A new subagent is refused at the limit](../../architecture/decisions/0003-a-new-subagent-is-refused-at-the-limit.md) holds, and a running subagent is never refused.
+Decisions: [a new subagent is refused at the limit](../../architecture/decisions/0003-a-new-subagent-is-refused-at-the-limit.md) holds, and a running subagent is never refused.
 Designs: none
 Other projects: none. totalrecall already sends the key.
 
@@ -151,4 +164,5 @@ none
 - The day's count falls to the turns whose account had no room: check 3, after the release.
 
 ## Revisions
-1. The first.
+1. The first, accepted.
+2. The Decision says that the system prompt and tools never count, and the text says what Jordan approved on 12-12 and what the orchestrator decided. The build is unchanged.
