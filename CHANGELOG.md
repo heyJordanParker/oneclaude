@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.16.5]
+
+### Fixed
+- A session keeps its project and its filters after the proxy restarts, also when it has worked for more than a day. Before, its requests could count as Not recorded and go out without the filter, because cmod deleted the session's record.
+
 ## [0.16.4]
 
 ### Fixed
