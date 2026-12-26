@@ -557,3 +557,26 @@ func TestEachLoggedRequestNamesItsSessionAndTheCacheKeyItsFilterGave(t *testing.
 		t.Fatalf("logged %+v, want each request's session, and the cache key only on the one its filter keyed", lines)
 	}
 }
+
+func TestARequestTheProxySendsAgainAfterAFailureKeepsItsSessionInTheLog(t *testing.T) {
+	t.Parallel()
+	p := newTestPlugin(t, enabled)
+	cacheKeyFilter(t, p, "branch")
+	in := call[RequestInterceptResponse](t, p, MethodRequestInterceptBefore, RequestInterceptRequest{RequestID: "client", TraceID: "r1", Model: "claude-opus-5-5", Headers: agentHeaders("branch", "")})
+	attempt := UsageRecord{TraceID: "r1", Provider: "claude", Model: "claude-opus-5-5"}
+
+	attempt.RequestID, attempt.AuthID, attempt.Failed, attempt.Failure.Body = "attempt-1", "home", true, "read: connection reset by peer"
+	call[struct{}](t, p, MethodUsageHandle, attempt)
+	pick := call[SchedulerPickResponse](t, p, MethodSchedulerPick, SchedulerPickRequest{Provider: "claude", Model: "claude-opus-5-5", Options: SchedulerOptions{Headers: in.Headers}, Candidates: []SchedulerAuthCandidate{{ID: "away", Provider: "claude"}}})
+	call[struct{}](t, p, MethodUsageHandle, UsageRecord{RequestID: "attempt-2", TraceID: "r1", Provider: "claude", Model: "claude-opus-5-5", AuthID: pick.AuthID})
+	dir := p.loadedDir
+	p.Shutdown()
+
+	lines := linesIn(t, filepath.Join(dir, "requests.jsonl"))
+	if len(lines) != 2 || lines[0].Outcome != "error" || lines[1].Outcome != "ok" {
+		t.Fatalf("logged %+v, want the failure and the answer", lines)
+	}
+	if lines[1].Session != "branch" || lines[1].CacheKey != "memory-4f2a" {
+		t.Fatalf("the answer counts for session %q and key %q, want branch and memory-4f2a", lines[1].Session, lines[1].CacheKey)
+	}
+}

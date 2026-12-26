@@ -7,6 +7,9 @@ What changed in each version of oneclaude, for the people who use it. cmod publi
 ### Added
 - For mod developers: `oneclaude/Pool` has `panelLink({ page })`, which answers the link to the dashboard or the login page, so your mod can open or copy it where the person is.
 
+### Fixed
+- Usage by project, session, and agent type counts a request that was sent again after a failed connection. Before, only the usage by account and model counted it.
+
 ## [0.16.2]
 
 ### Fixed
