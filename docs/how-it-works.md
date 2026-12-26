@@ -30,9 +30,11 @@ oneclaude reads an account whose week is spent every 5 minutes, as it takes no r
 
 ## Why a conversation stays on its account
 
-Claude Code caches each conversation's prompt on Anthropic's side, and the cache belongs to one account. So once a conversation starts on an account, every later request of that conversation goes to the same account, and its cache keeps hitting.
+Claude Code caches each conversation's prompt on Anthropic's side, and the cache belongs to one account. So a conversation stays on its account while that account has as much of its prompt cached as any other, and its cache keeps hitting.
 
-A conversation idle for longer than an hour, `affinity.ttl`, can move to another account, because its cache has gone cold by then. oneclaude knows a conversation by the session and agent ids Claude Code sends with each request. It keeps each conversation's account in `agents.json`, so a reload or an update of the plugin keeps every conversation where it was.
+A conversation moves when another account with room for it cached more of its messages for the same model. This happens to sessions that share text a mod changes, such as one chat for several sessions: the first session to send the new text writes it to its account's cache, and the others go there and read it. In the middle of a turn a conversation stays, because only its own account cached the last step.
+
+A conversation idle for longer than an hour, `affinity.ttl`, can also move to another account, because its cache has gone cold by then. oneclaude knows a conversation by the session and agent ids Claude Code sends with each request. It keeps each conversation's account in `agents.json`, so a reload or an update of the plugin keeps every conversation where it was.
 
 ## Why a fork starts on its parent's account
 
@@ -48,7 +50,7 @@ A new subagent goes only to an account under its limit for the subagent's model.
 Every Claude account is at its Opus limit of 19 agents. Retry this subagent in 3 minutes.
 ```
 
-The agent that started the subagent reads that and starts it again later. oneclaude never turns away a main conversation, only new subagents, and a subagent already running keeps its account.
+The agent that started the subagent reads that and starts it again later. oneclaude turns away only new subagents, never a main conversation or a subagent that is already running.
 
 ### Limits that correct themselves
 
