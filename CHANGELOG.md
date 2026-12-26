@@ -7,6 +7,10 @@ What changed in each version of oneclaude, for the people who use it. cmod publi
 ### Added
 - For mod developers: `oneclaude/Pool` has `panelLink({ page })`, which answers the link to the dashboard or the login page, so your mod can open or copy it where the person is.
 
+### Fixed
+- Usage and pace count Opus 5.6, Sonnet 5.6, and Fable 5.2 at their list prices, also for the requests you already made. Before, they counted as $0, so each day's cost and the pace were far too low.
+- A model newer than your oneclaude counts at the price of its family's newest model. Before, it counted as $0.
+
 ## [0.16.3]
 
 ### Fixed
