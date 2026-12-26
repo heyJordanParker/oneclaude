@@ -127,6 +127,29 @@ export type UsageTable = {
   readonly days: readonly { readonly day: string; readonly rows: readonly UsageRow[] }[]
 }
 
+// An Outcome is how a request ended: throttled is Anthropic's 429, overloaded
+// its 529, quota a refusal at the weekly limit, cancelled a request the person
+// stopped, and error any other failure.
+export type Outcome = 'ok' | 'cancelled' | 'throttled' | 'overloaded' | 'quota' | 'error'
+
+// An HourHistory is one account's requests in the hour that starts at at.
+// outcomes adds up to requests, and holds no outcome that never happened.
+export type HourHistory = {
+  readonly at: string
+  readonly requests: number
+  readonly outcomes: Readonly<Partial<Record<Outcome, number>>>
+  readonly tokens: Tokens
+}
+
+// History is each account's requests by the hour and the log, for the last 7
+// days, both oldest first. An hour with no request is left out. An account the
+// proxy no longer holds has no auth_index, and a hash as its name.
+export type History = {
+  readonly now: string
+  readonly accounts: readonly { readonly name: string; readonly auth_index?: string; readonly hours: readonly HourHistory[] }[]
+  readonly log: readonly LogEntry[]
+}
+
 // PoolView is what the pool line and the Accounts view draw from: the
 // pool's latest reading, and why the latest ask brought none.
 export type PoolView = { readonly reading: Reading | null; readonly problem: Problem | null }
@@ -142,6 +165,7 @@ declare module 'claude-code' {
       methods: {
         status(): PoolView
         usage(query: { readonly period: Period; readonly by: Breakdown; readonly units: Units; readonly project?: string }): UsageTable | null
+        history(): History | null
         retry(input: { readonly account: string }): void
         reset(input: { readonly account: string }): void
         openPanel(input: { readonly page: PanelPage }): void

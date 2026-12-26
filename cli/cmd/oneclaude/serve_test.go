@@ -15,10 +15,12 @@ import (
 	"time"
 )
 
+const servedHistory = `{"now":"2026-10-15T16:20:00Z","accounts":[{"name":"turing","auth_index":"t1","hours":[{"at":"2026-10-15T15:00:00Z","requests":5,"outcomes":{"ok":3,"quota":2},"tokens":{"input":10,"output":20,"cache_read":30,"cache_write":40}}]}],"log":[{"at":"2026-10-15T15:10:00Z","level":"WARN","text":"turing is empty"}]}`
+
 const servedStatus = `{"version":"0.13.11","now":"2026-10-15T16:00:00Z","change":1,"blocks_change":1,"answers_within_ms":25000,"reads_blocks":true,"pool":{"used":0.58},"accounts":[{"name":"turing","auth_index":"t1"}],"codex":[],"log":[]}`
 
 // fakePool answers the status, the proxy's credentials with turing's block,
-// the Usage tables, and each action, and keeps what each action sent.
+// the Usage tables, the requests by the hour, and each action, and keeps what each action sent.
 type fakePool struct {
 	*httptest.Server
 	mu      sync.Mutex
@@ -41,6 +43,8 @@ func newFakePool(t *testing.T) *fakePool {
 			_, _ = io.WriteString(w, status)
 		case strings.HasSuffix(r.URL.Path, "/auth-files"):
 			_, _ = io.WriteString(w, `{"files":[{"auth_index":"t1","provider":"claude","cooldowns":[{"scope":"model","model_key":"claude-opus-5-5","reason":"not_found","retry_at":"2026-10-15T20:50:00Z"}]}]}`)
+		case strings.HasSuffix(r.URL.Path, "/history.json"):
+			_, _ = io.WriteString(w, servedHistory)
 		case strings.HasSuffix(r.URL.Path, "/usage.json"):
 			if r.URL.Query().Get("period") == "today" {
 				http.NotFound(w, r)
@@ -183,6 +187,30 @@ func TestTheProgramReadsAnyUsageTableAndWordsTheOptimizePrompt(t *testing.T) {
 	}
 	if !strings.Contains(text, "- Opus 5.5: $50 (cache writes $0, cache reads $0.50, output $49, input $1), 1.95M tokens, 75% from cache") {
 		t.Fatalf("prompt:\n%s", text)
+	}
+}
+
+func TestTheProgramReadsEachAccountsRequestsByTheHour(t *testing.T) {
+	pool := newFakePool(t)
+	home, data := pointedAt(t, pool.URL)
+	history := poolProvider(newWatchedPool(data, home, ""), "", "oneclaude", "oneclaude").methods["history"]
+	if history == nil {
+		t.Fatal("oneclaude/Pool has no history")
+	}
+	asked := func() string {
+		t.Helper()
+		answer, err := history(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mustJSON(answer)
+	}
+	if got := asked(); got != servedHistory {
+		t.Fatalf("history %s", got)
+	}
+	pool.Close()
+	if got := asked(); got != "null" {
+		t.Fatalf("with the proxy down %s", got)
 	}
 }
 
