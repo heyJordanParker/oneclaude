@@ -324,8 +324,9 @@ func contains(ids []string, id string) bool {
 
 // requestLine is one request in requests.jsonl. Session is the Claude Code
 // session that sent it, CacheKey the cache key a filter gave it, Agent a
-// subagent's type, and Project the folder its session runs in; each is empty
-// when nothing named it.
+// subagent's type, Project the repository its session works in, or the folder's
+// name outside any, and Folder the full path of its checkout; each is empty when
+// nothing named it.
 type requestLine struct {
 	At             time.Time    `json:"at"`
 	Session        string       `json:"session,omitempty"`
@@ -337,6 +338,7 @@ type requestLine struct {
 	Subagent       bool         `json:"subagent"`
 	Agent          string       `json:"agent,omitempty"`
 	Project        string       `json:"project,omitempty"`
+	Folder         string       `json:"folder,omitempty"`
 	Agents         int          `json:"agents_on_account"`
 	Outcome        string       `json:"outcome"`
 	Status         int          `json:"status,omitempty"`
@@ -644,7 +646,7 @@ func (p *Plugin) observe(rec UsageRecord) {
 		}
 	}
 
-	agentType, project := p.labelsOf(r.id.Session, r.id.Agent, r.id.Type)
+	agentType, project, folder := p.placeOf(r.id.Session, r.id.Agent, r.id.Type)
 	line := requestLine{
 		At:             now,
 		Session:        r.id.Session,
@@ -656,6 +658,7 @@ func (p *Plugin) observe(rec UsageRecord) {
 		Subagent:       r.id.Subagent(),
 		Agent:          agentType,
 		Project:        project,
+		Folder:         folder,
 		Agents:         agents,
 		Outcome:        outcome,
 		Status:         rec.Failure.StatusCode,
@@ -673,9 +676,8 @@ func (p *Plugin) observe(rec UsageRecord) {
 		used := weekly.Used
 		line.WeeklyAfter = &used
 	}
-	folder := p.folderOf(line)
 	p.mu.Lock()
-	p.history.add(line, folder, true, true)
+	p.history.add(line, true, true)
 	log := p.log
 	p.mu.Unlock()
 	if log != nil {

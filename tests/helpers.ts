@@ -6,17 +6,25 @@ import { LOCAL_POOL } from '../src/proxy.js'
 import type { OneclaudeState } from '../src/state.js'
 import type { FiltersView } from '../types/index.js'
 
-// CHECKOUTS are the folders the fake Git holds a checkout in.
-const CHECKOUTS = ['/Users/turing/dotfiles', '/Users/turing/cmod']
+// CHECKOUTS are the folders the fake Git holds a checkout in, each with its
+// origin remote. The last one is a repository with no remote.
+const CHECKOUTS: Readonly<Record<string, string>> = {
+  '/Users/turing/dotfiles': 'git@github.com:turing/dotfiles.git',
+  '/Users/turing/cmod': 'https://github.com/turing/cmod',
+  '/Users/turing/worktrees/speed': 'https://github.com/turing/cmod',
+  '/Users/turing/sketches': '',
+}
 
 // testOneclaude tests the mod with its program faked, so the program job
 // starts nothing and sets no timer of its own.
 export function testOneclaude(options: Parameters<typeof testMod<OneclaudeState>>[1] = {}) {
   const tested = testMod(oneclaude, { ...options, providers: [{ name: 'oneclaude/Pool', mod: 'oneclaude', program: 'oneclaude', methods: {} }] })
   tested.fakes.process.run = async (argv, { cwd = '' } = {}) => {
-    if (argv.join(' ') !== 'git rev-parse --show-toplevel') throw new Error(`no program answers ${argv.join(' ')}`)
-    const checkout = CHECKOUTS.find((each) => cwd === each || cwd.startsWith(`${each}/`))
-    return { exitCode: checkout === undefined ? 128 : 0, stdout: checkout === undefined ? '' : `${checkout}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+    const [checkout, origin = ''] = Object.entries(CHECKOUTS).find(([each]) => cwd === each || cwd.startsWith(`${each}/`)) ?? []
+    const answers: Readonly<Record<string, string | undefined>> = { 'git rev-parse --show-toplevel': checkout ?? '', 'git config --get remote.origin.url': origin }
+    const answer = answers[argv.join(' ')]
+    if (answer === undefined) throw new Error(`no program answers ${argv.join(' ')}`)
+    return { exitCode: answer === '' ? 1 : 0, stdout: answer === '' ? '' : `${answer}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
   }
   return tested
 }
@@ -61,7 +69,7 @@ export function settingsUpdates(tested: ReturnType<typeof testMod>): unknown[] {
   })
 }
 
-export type SentRecord = { readonly session: string; readonly project: string; readonly agents: Readonly<Record<string, string>>; readonly filters: readonly object[] }
+export type SentRecord = { readonly session: string; readonly project: string; readonly repository?: string; readonly agents: Readonly<Record<string, string>>; readonly filters: readonly object[] }
 
 // recording starts the mod against a pool, the local one unless given, that
 // answers each session record with answer, and keeps every record the mod

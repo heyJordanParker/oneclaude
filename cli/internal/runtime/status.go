@@ -271,14 +271,14 @@ type History struct {
 // request imported from a transcript. agent is "main" for a main session and
 // empty for a subagent whose type Claude Code had not written down; project
 // is empty likewise, and session for a request logged before oneclaude 0.13.15.
-// project is the folder's name and folder its full path, which only a session
-// with a record names, so two checkouts with one name count apart.
+// project is the repository's name, or the folder's outside any, and folder the
+// checkout's full path, so two checkouts with one name count apart.
 type dayKey struct {
 	day, account, model, agent, project, folder, session string
 	hour                                                 int
 }
 
-// minuteKey is one folder's requests in one minute, counted from Unix time.
+// minuteKey is one checkout's requests in one minute, counted from Unix time.
 type minuteKey struct {
 	minute          int64
 	project, folder string
@@ -678,7 +678,7 @@ func (p *Plugin) readRequestLog() {
 			learn()
 		}
 		if line.At.Before(loadedAt) {
-			earlier.add(line, p.folderOf(line), !line.At.Before(hoursFrom), !line.At.Before(minutesFrom))
+			earlier.add(line, !line.At.Before(hoursFrom), !line.At.Before(minutesFrom))
 		}
 		return current
 	})
@@ -706,7 +706,7 @@ func (p *Plugin) readRequestLog() {
 
 // add counts one request in its day, in its folder's minute when withMinute,
 // and in its account's hour when withHour and it has an account.
-func (h requestHistory) add(line requestLine, folder string, withHour, withMinute bool) {
+func (h requestHistory) add(line requestLine, withHour, withMinute bool) {
 	if withHour && line.Account != "" {
 		h.bucket(line.Account, line.At.Truncate(time.Hour).UTC()).merge(&HourHistory{Requests: 1, Outcomes: map[string]int{line.Outcome: 1}, Tokens: line.Tokens})
 	}
@@ -718,9 +718,9 @@ func (h requestHistory) add(line requestLine, folder string, withHour, withMinut
 	cost := model.CostOf(modelID, line.Tokens, cache)
 	at := line.At.In(time.Local)
 	spent := &dayUsage{tokens: line.Tokens, cost: cost}
-	h.day(dayKey{day: at.Format(dayLayout), hour: at.Hour(), account: line.Account, model: modelID, agent: agent, project: line.Project, folder: folder, session: line.Session}).merge(spent)
+	h.day(dayKey{day: at.Format(dayLayout), hour: at.Hour(), account: line.Account, model: modelID, agent: agent, project: line.Project, folder: line.Folder, session: line.Session}).merge(spent)
 	if withMinute {
-		h.minuteOf(minuteKey{minute: line.At.Unix() / 60, project: line.Project, folder: folder}).merge(spent)
+		h.minuteOf(minuteKey{minute: line.At.Unix() / 60, project: line.Project, folder: line.Folder}).merge(spent)
 	}
 	if line.Account == "" {
 		return

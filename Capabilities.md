@@ -42,7 +42,7 @@ Usage:
 - A person can see their last usage while the proxy is down.
 - A person can see what their requests cost at API prices.
 - A person can see how many tokens their requests used.
-- A person can split their usage by account, model, agent type, project, or time.
+- A person can split their usage by account, model, agent type, project, worktree, or time.
 - A person can see how much of their input came from the cache.
 - A person can see their usage of each day.
 - A person can see their usage from before they installed oneclaude.

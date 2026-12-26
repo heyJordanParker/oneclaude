@@ -9,7 +9,7 @@ test('a session tells the pool its project as it starts, with no filters, so a m
   const { tested, records } = recording()
   await tested.start()
   await tested.settle()
-  expect(records[0]).toEqual({ record: { session: 'test-session', project: '/Users/turing/dotfiles', agents: {}, filters: [] }, key: 'Bearer oneclaude' })
+  expect(records[0]).toEqual({ record: { session: 'test-session', project: '/Users/turing/dotfiles', repository: 'dotfiles', agents: {}, filters: [] }, key: 'Bearer oneclaude' })
 })
 
 test('a session keeps its filters when oneclaude restarts, so the pool still runs them', async () => {

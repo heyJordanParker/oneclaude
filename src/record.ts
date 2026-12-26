@@ -51,21 +51,31 @@ function named(filters: readonly OneclaudeFilter[], name: string): OneclaudeFilt
 // out without it.
 const GIT_MS = 10_000
 
-// checkoutOf answers the checkout a folder is in, or the folder itself outside
-// any, so a session in a project's subfolder counts under its project. It asks
-// Git once per folder, and again after a try Git gave no answer to.
-function checkoutOf(mod: Mod<OneclaudeState>): (folder: string) => Promise<string> {
-  let known: { readonly folder: string; readonly checkout: string } | undefined
+// A Place is where a session works: the checkout its folder is in, or the
+// folder itself outside any, and the name of the repository that checkout is
+// of, from its origin remote, as cmod names a session's repository.
+type Place = { readonly project: string; readonly repository?: string }
+
+// placeOf answers a folder's Place, so a project's worktrees and subfolders
+// all count as that project. It asks Git once per folder, and again after a
+// try Git gave no answer to.
+function placeOf(mod: Mod<OneclaudeState>): (folder: string) => Promise<Place> {
+  let known: { readonly folder: string; readonly place: Place } | undefined
   return async (folder) => {
-    if (known?.folder === folder) return known.checkout
+    if (known?.folder === folder) return known.place
+    const git = async (...args: string[]): Promise<string | undefined> => {
+      const { exitCode, stdout } = await process.run(['git', ...args], { cwd: folder, timeoutMs: GIT_MS })
+      return exitCode === 0 && stdout.trim() !== '' ? stdout.trim() : undefined
+    }
     try {
-      const { exitCode, stdout } = await process.run(['git', 'rev-parse', '--show-toplevel'], { cwd: folder, timeoutMs: GIT_MS })
-      const checkout = exitCode === 0 && stdout.trim() !== '' ? stdout.trim() : folder
-      known = { folder, checkout }
-      return checkout
+      const [checkout, origin] = await Promise.all([git('rev-parse', '--show-toplevel'), git('config', '--get', 'remote.origin.url')])
+      const repository = checkout === undefined ? undefined : /([^/:]+?)(?:\.git)?\/*$/.exec(origin ?? '')?.[1]
+      const place = { project: checkout ?? folder, ...(repository === undefined ? {} : { repository }) }
+      known = { folder, place }
+      return place
     } catch (error) {
       mod.log(`Git did not name the checkout of ${folder}: ${String(error)}`)
-      return folder
+      return { project: folder }
     }
   }
 }
@@ -84,7 +94,7 @@ export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): Session
   let agents: Readonly<Record<string, string>> = {}
   let confirmed: string | undefined
   let turn: Turn | undefined
-  const checkout = checkoutOf(mod)
+  const place = placeOf(mod)
   // refused holds why the pool refused a filter, until a mod adds that name again.
   const refused = new Map<string, { readonly filter: OneclaudeFilter; readonly reason: string }>()
 
@@ -131,10 +141,10 @@ export function recordOf(mod: Mod<OneclaudeState>, changed: () => void): Session
     if (sessions.current.id !== session) return true
     mod.state.memory.pool = pool
     if (mod.state.session.taken !== null && mod.state.session.taken.pool !== pool) take(null)
-    const [project, ...running] = await Promise.all([checkout(sessions.current.project), ...wanted.map((filter) => mods.isLoaded(filter.name))])
+    const [{ project, repository }, ...running] = await Promise.all([place(sessions.current.project), ...wanted.map((filter) => mods.isLoaded(filter.name))])
     if (sessions.current.id !== session) return true
     const known = agents
-    const bodyOf = (filters: readonly OneclaudeFilter[]): string => JSON.stringify({ session, project, agents: known, filters })
+    const bodyOf = (filters: readonly OneclaudeFilter[]): string => JSON.stringify({ session, project, repository, agents: known, filters })
     // tried posts the record with these filters. It answers the reason of a
     // refusal, 'taken', or nothing when the pool took and refused nothing, or
     // the session ended meanwhile.

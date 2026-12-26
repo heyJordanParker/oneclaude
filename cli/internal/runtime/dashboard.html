@@ -1128,7 +1128,7 @@ function historyView() {
 }
 
 const PERIODS = [['quarter', '90 days'], ['month', '30 days'], ['week', '7 days'], ['yesterday', 'Yesterday'], ['today', 'Today']]
-const BREAKDOWNS = [['account', 'Account'], ['model', 'Model'], ['agent', 'Agent'], ['project', 'Project'], ['time', 'Time']]
+const BREAKDOWNS = [['account', 'Account'], ['model', 'Model'], ['agent', 'Agent'], ['project', 'Project'], ['worktree', 'Worktree'], ['time', 'Time']]
 const UNITS = [['cost', 'Cost'], ['tokens', 'Tokens']]
 const KINDS = [['input', 'Input'], ['output', 'Output'], ['cache_write', 'Cache write'], ['cache_read', 'Cache read']]
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -1240,7 +1240,7 @@ function usageView() {
   if (!table) return [head(title), note('Reading the request log')]
   const { by, units } = state.usage
   const grand = totalOf(table.total, units)
-  const unrecorded = (by === 'agent' || by === 'project') && table.rows.some((row) => row.key === '')
+  const unrecorded = ['agent', 'project', 'worktree'].includes(by) && table.rows.some((row) => row.key === '')
   const cells = (row, isTotal) => {
     const cached = cachedOf(row.tokens)
     return [
@@ -1267,7 +1267,7 @@ function usageView() {
         h('tfoot', null, h('tr', null, h('td', null, table.total.label), cells(table.total, true))))),
       facts(
         fact(units === 'cost' ? 'At API list prices, cache writes at the 1-hour rate for main sessions and the 5-minute rate for subagents' : 'Tokens as Anthropic counts them'),
-        unrecorded ? fact('Not recorded: requests from before oneclaude recorded agent types and projects, and from conversations whose record never reached the proxy') : null)),
+        unrecorded ? fact('Not recorded: requests from before oneclaude recorded agent types and projects, from conversations whose record never reached the proxy, and from a folder whose name can\u2019t say which project it was') : null)),
     h('div', { class: 'panel' },
       h('h3', { class: 'subtitle' }, 'Usage per day, last 30 days'),
       usageChart(table, units)),

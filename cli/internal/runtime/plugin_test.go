@@ -1065,23 +1065,42 @@ func TestUsageSplitsADayBySessionAndStepsOneProjectByTheMinute(t *testing.T) {
 	}
 }
 
-func TestUsageCountsTwoCheckoutsWithOneNameApartByTheirPath(t *testing.T) {
+func TestUsageCountsAProjectsCheckoutsTogetherAndEachWorktreeApart(t *testing.T) {
 	t.Parallel()
 	now := testNow
 	dir := t.TempDir()
 	p := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return now }})
 	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + dir)})
 	p.Call(MethodPluginRegister, cfg)
-	sendRecord(t, p, sessionRecord{Session: "s1", Project: "/Users/turing/dent/worktrees/design"})
-	sendRecord(t, p, sessionRecord{Session: "s2", Project: "/Users/turing/blueprint/worktrees/design"})
+	sendRecord(t, p, sessionRecord{Session: "s1", Project: "/Users/turing/dent/worktrees/design", Repository: "dent"})
+	sendRecord(t, p, sessionRecord{Session: "s2", Project: "/Users/turing/blueprint/worktrees/design", Repository: "blueprint"})
+	sendRecord(t, p, sessionRecord{Session: "s3", Project: "/Users/turing/dent", Repository: "dent"})
+	sendRecord(t, p, sessionRecord{Session: "s4", Project: "/Users/turing/notes"})
 	account := "claude-turing@example.com.json"
 	spend(t, p, "r1", "s1", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 100})
 	spend(t, p, "r2", "s2", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 7})
+	spend(t, p, "r3", "s3", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 30})
+	spend(t, p, "r4", "s4", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 2})
+	spend(t, p, "r5", "elsewhere", "", "claude-opus-5-5", account, UsageDetail{OutputTokens: 1})
+	outputs := func(table UsageTable) string {
+		var rows []string
+		for _, row := range table.Rows {
+			rows = append(rows, fmt.Sprintf("%s %d", row.Label, row.Tokens.Output))
+		}
+		return strings.Join(rows, ", ")
+	}
 
 	check := func(p *Plugin, when string) {
 		t.Helper()
-		if both := usageIn(t, p, "today", "session", "design"); both.Total.Tokens.Output != 107 {
-			t.Fatalf("%s: design by name = %+v, want both checkouts' 107 output tokens", when, both.Total)
+		if got, want := outputs(usageOf(t, p, "today", "project")), "dent 130, blueprint 7, notes 2, Not recorded 1"; got != want {
+			t.Fatalf("%s: by project = %s, want %s", when, got, want)
+		}
+		trees := usageOf(t, p, "today", "worktree")
+		if got, want := outputs(trees), "dent/design 100, dent 30, blueprint/design 7, notes 2, Not recorded 1"; got != want || trees.Total.Label != "All worktrees" {
+			t.Fatalf("%s: by worktree = %s under %s, want %s", when, got, trees.Total.Label, want)
+		}
+		if got, want := outputs(usageIn(t, p, "today", "worktree", "dent")), "dent/design 100, dent 30"; got != want {
+			t.Fatalf("%s: dent by worktree = %s, want %s", when, got, want)
 		}
 		if dent := usageIn(t, p, "today", "session", "/Users/turing/dent/worktrees/design"); len(dent.Rows) != 1 || dent.Rows[0].Key != "s1" || dent.Total.Tokens.Output != 100 {
 			t.Fatalf("%s: dent's design by session = %+v, want s1 alone with 100", when, dent)

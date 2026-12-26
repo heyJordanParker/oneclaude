@@ -97,7 +97,7 @@ Sees: 90 days, 30 days, 7 days, yesterday, and today, with 30 days chosen at fir
 Goes to: stays
 
 ## Split the usage
-Sees: one row per account, model, agent type, project, or time. Time picks hours, days, or weeks to fit the period. There is no split by Skill.
+Sees: one row per account, model, agent type, project, worktree, or time. A project is its Git repository, with all its worktrees and subfolders, or a folder outside any. A worktree's row names its project first, as in dent/design, and a project's main checkout has the project's name alone. Time picks hours, days, or weeks to fit the period. There is no split by Skill.
 Goes to: stays
 
 ## Switch between cost and tokens

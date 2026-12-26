@@ -485,7 +485,7 @@ func (w *watchedPool) optimizePrompt(ctx context.Context) (string, error) {
 	text = append(text, lines(tables["project"])...)
 	text = append(text, "", "By model:")
 	text = append(text, lines(tables["model"])...)
-	text = append(text, "", fmt.Sprintf("Any period and breakdown: %s/v0/resource/plugins/%s/usage.json?period=month&by=agent (period quarter, month, week, yesterday or today; by account, model, agent, project or time).", w.address(), pluginID), "", "Read the agent definitions, Skills and settings behind the most expensive rows, find what drives their cache writes and their output, and propose changes ranked by what each would save per day. Change nothing until I approve.")
+	text = append(text, "", fmt.Sprintf("Any period and breakdown: %s/v0/resource/plugins/%s/usage.json?period=month&by=agent (period quarter, month, week, yesterday or today; by account, model, agent, project, worktree or time).", w.address(), pluginID), "", "Read the agent definitions, Skills and settings behind the most expensive rows, find what drives their cache writes and their output, and propose changes ranked by what each would save per day. Change nothing until I approve.")
 	return strings.Join(text, "\n"), nil
 }
 

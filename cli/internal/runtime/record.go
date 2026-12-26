@@ -19,10 +19,13 @@ import (
 // Claude Code's requests name the session and the agent, but not the folder,
 // nor a custom agent's type.
 type sessionRecord struct {
-	Session string            `json:"session"`
-	Project string            `json:"project"`
-	Agents  map[string]string `json:"agents,omitempty"`
-	Filters []Filter          `json:"filters"`
+	Session string `json:"session"`
+	Project string `json:"project"`
+	// Repository is the name of the repository Project is a checkout of, and
+	// empty when it is of none.
+	Repository string            `json:"repository,omitempty"`
+	Agents     map[string]string `json:"agents,omitempty"`
+	Filters    []Filter          `json:"filters"`
 }
 
 const (
@@ -134,25 +137,20 @@ func (p *Plugin) sessionRoute(body []byte) ManagementResponse {
 	return jsonResponse(http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// labelsOf are an agent's type and its session's project, the name of the
-// checkout it runs in, as Usage counts them. A main session's type is empty.
-func (p *Plugin) labelsOf(sessionID, agentID, agentType string) (string, string) {
+// placeOf is what a request counts under: its agent's type, its session's
+// project, and the full path of the checkout it runs in. A project is the
+// repository of that checkout, or the folder's name when it is of none. A main
+// session's type is empty.
+func (p *Plugin) placeOf(sessionID, agentID, agentType string) (agent, project, folder string) {
 	r := p.sessions.of(sessionID)
 	if agentID != "" && agentType == "" {
 		agentType = r.Agents[agentID]
 	}
-	if r.Project == "" {
-		return agentType, ""
+	switch {
+	case r.Repository != "":
+		return agentType, r.Repository, r.Project
+	case r.Project != "":
+		return agentType, filepath.Base(r.Project), r.Project
 	}
-	return agentType, filepath.Base(r.Project)
-}
-
-// folderOf is the full path of the folder a request's session runs in, while
-// its record keeps the folder the request was counted under.
-func (p *Plugin) folderOf(line requestLine) string {
-	folder := p.sessions.of(line.Session).Project
-	if line.Project == "" || filepath.Base(folder) != line.Project {
-		return ""
-	}
-	return folder
+	return agentType, "", ""
 }
