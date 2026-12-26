@@ -15,7 +15,7 @@ You need Go, zig, Bun, Claude Code, cmod, CLIProxyAPI, and `gh` logged in with p
    git worktree add ../oneclaude-release -b release-<version> v<last version>
    ```
 
-2. Pick the commits of each finished change from `main`, oldest first, with `git cherry-pick -x <commit>`. A fix that builds on unfinished work does not apply or fails its tests, and waits for that work. Pick each finished change to `.github/` too, because GitHub runs the branch's own workflow.
+2. Pick the commits of each finished change from `main`, oldest first, with `git cherry-pick -x <commit>`. A fix that builds on unfinished work does not apply or fails its tests, and waits for that work. Pick each finished change to `.github/`, `dev/`, and `.gitattributes` too, because the release runs the branch's own workflow and script.
 3. Raise `version` in `package.json` and `.claude-plugin/plugin.json`, and `pluginVersion` in `cli/main.go`, to the same number, and add a `## [<version>]` section to `CHANGELOG.md` with what changed for the people who use oneclaude. CI fails when the numbers differ, and `cmod publish` refuses a version without a section.
 4. Run `make -C cli -j2 check`, then commit those four files alone.
 5. Push with `git push origin HEAD`, and wait until CI passes on that commit.
@@ -44,7 +44,7 @@ You need Go, zig, Bun, Claude Code, cmod, CLIProxyAPI, and `gh` logged in with p
    - runs `make dist` in `cli/` for every machine `package.json`'s `os` and `cpu` allow, which builds `oneclaude-darwin-arm64`, `oneclaude-linux-arm64`, and `oneclaude-linux-x64`, each with its machine's routing plugin inside it;
    - writes `SHA256SUMS` for the release archive and the program;
    - commits `.claude-plugin/marketplace.json`, tags `v<version>`, creates the GitHub release with every file attached and the version's changelog section as its notes, then pushes the tag `oneclaude--v<version>` with the `release` branch, and the version's own branch last;
-4. picks the commit that raised the version and the one that changed `marketplace.json` onto `main`, where Claude Code reads which version is newest.
+4. picks the commit that raised the version and the one that changed `marketplace.json` onto `main`, where Claude Code reads which version is newest. `dev/changelog.mjs` puts the version's section into `main`'s `CHANGELOG.md` and leaves the entries it does not ship under `Unreleased`.
 
 ## Check a release
 
