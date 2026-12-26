@@ -61,6 +61,9 @@ func poolProvider(pool *watchedPool, socket, mod, program string) *provided {
 		asked := read(params)
 		return pool.usage(ctx, asked.Period, asked.By, asked.Units, asked.Project), nil
 	}
+	provider.methods["history"] = func(ctx context.Context, _ json.RawMessage) (any, error) {
+		return pool.history(ctx), nil
+	}
 	provider.methods["retry"] = func(ctx context.Context, params json.RawMessage) (any, error) {
 		return nil, pool.act(ctx, read(params).Account, "retry")
 	}

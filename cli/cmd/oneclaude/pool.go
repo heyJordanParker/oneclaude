@@ -377,9 +377,32 @@ func (w *watchedPool) act(ctx context.Context, name, action string) error {
 // sends none.
 func (w *watchedPool) usage(ctx context.Context, period, by, units, project string) json.RawMessage {
 	query := url.Values{"period": {period}, "by": {by}, "units": {units}, "project": {project}}
+	text := w.resource(ctx, "usage.json?"+query.Encode())
+	var table usageTable
+	if json.Unmarshal(text, &table) != nil || table.Rows == nil || table.Days == nil {
+		return nil
+	}
+	return text
+}
+
+// history is each account's requests by the hour and the log, for the last 7
+// days, or nil when the pool sends none.
+func (w *watchedPool) history(ctx context.Context) json.RawMessage {
+	text := w.resource(ctx, "history.json")
+	var read struct {
+		Accounts []json.RawMessage `json:"accounts"`
+	}
+	if json.Unmarshal(text, &read) != nil || read.Accounts == nil {
+		return nil
+	}
+	return text
+}
+
+// resource is what the plugin serves at path, or nil when the pool sends none.
+func (w *watchedPool) resource(ctx context.Context, path string) json.RawMessage {
 	asking, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(asking, http.MethodGet, w.address()+"/v0/resource/plugins/"+pluginID+"/usage.json?"+query.Encode(), nil)
+	request, err := http.NewRequestWithContext(asking, http.MethodGet, w.address()+"/v0/resource/plugins/"+pluginID+"/"+path, nil)
 	if err != nil {
 		return nil
 	}
@@ -388,12 +411,11 @@ func (w *watchedPool) usage(ctx context.Context, period, by, units, project stri
 		return nil
 	}
 	defer response.Body.Close()
-	text, _ := io.ReadAll(response.Body)
-	var table usageTable
-	if response.StatusCode != http.StatusOK || json.Unmarshal(text, &table) != nil || table.Rows == nil || table.Days == nil {
+	text, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK {
 		return nil
 	}
-	return json.RawMessage(text)
+	return text
 }
 
 // panelPages are the panel's pages a caller opens: oneclaude's dashboard,
