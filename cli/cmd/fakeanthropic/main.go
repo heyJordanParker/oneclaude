@@ -130,6 +130,10 @@ func messages(w http.ResponseWriter, r *http.Request) {
 		write("content_block_delta", fmt.Sprintf(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"chunk%d "}}`, i))
 	}
 	write("content_block_stop", `{"type":"content_block_stop","index":0}`)
-	write("message_delta", fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":%d}}`, chunks))
+	stop := "end_turn"
+	if strings.Contains(text, "run a tool") {
+		stop = "tool_use"
+	}
+	write("message_delta", fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":%q},"usage":{"output_tokens":%d}}`, stop, chunks))
 	write("message_stop", `{"type":"message_stop"}`)
 }

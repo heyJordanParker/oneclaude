@@ -68,6 +68,8 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 
 	var body []byte
 	var group, cacheKey string
+	var responses []Filter
+	var answers chain
 	headers := http.Header{}
 	cleared := append(slices.Clone(bridgeHeaders), headerCacheKey)
 	if filters := p.sessions.of(id.Session).Filters; len(filters) > 0 {
@@ -83,8 +85,9 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 		if out.cacheKey != "" {
 			cacheKey, group = out.cacheKey, "cache/"+out.cacheKey
 		}
-		p.expectResponse(req.RequestID, out.responses, c, now)
+		responses, answers = out.responses, c
 	}
+	p.expectResponse(req.RequestID, key, responses, answers, now)
 	sent := body
 	if sent == nil {
 		sent = req.Body
@@ -244,7 +247,7 @@ func (p *Plugin) pick(req SchedulerPickRequest) SchedulerPickResponse {
 	case cached != account && takes(cands, cached, now, s):
 		account, bound = cached, false
 	}
-	p.agents.Touch(key, account, family, now)
+	p.agents.Start(key, account, family, now)
 	if group := headers.Get(headerGroup); group != "" && (!bound || prefer == "" || account == prefer) {
 		p.caches.Hold(account, now, group)
 	}

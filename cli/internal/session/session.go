@@ -164,10 +164,11 @@ type agent struct {
 	family   model.Family
 	lastSeen time.Time
 	failedAt time.Time
+	finished bool
 }
 
-// Agents binds each agent to an account and counts the agents active on each
-// account per model family.
+// Agents binds each agent to an account and counts the agents that work on
+// each account per model family.
 type Agents struct {
 	mu     sync.Mutex
 	agents map[string]*agent
@@ -191,7 +192,29 @@ func (a *Agents) Bound(key string, now time.Time, ttl time.Duration) (string, bo
 	return ag.account, true
 }
 
+// Start binds an agent to the account that takes its request, and counts it as
+// working until Finish.
+func (a *Agents) Start(key, account string, family model.Family, now time.Time) {
+	a.touch(key, account, family, now, true)
+}
+
+// Touch keeps what an answer says of an agent. It arrives before or after the
+// end of the response, so it never makes a finished agent work again.
 func (a *Agents) Touch(key, account string, family model.Family, now time.Time) {
+	a.touch(key, account, family, now, false)
+}
+
+// Finish ends an agent's turn: it sends nothing until it gets a new message.
+// It keeps its account, which holds its cache.
+func (a *Agents) Finish(key string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if ag, ok := a.agents[key]; ok {
+		ag.finished = true
+	}
+}
+
+func (a *Agents) touch(key, account string, family model.Family, now time.Time, starts bool) {
 	if key == "" {
 		return
 	}
@@ -209,6 +232,9 @@ func (a *Agents) Touch(key, account string, family model.Family, now time.Time) 
 		ag.family = family
 	}
 	ag.lastSeen = now
+	if starts {
+		ag.finished = false
+	}
 }
 
 // Failed marks an agent's failed request and reports whether the agent had
@@ -239,6 +265,7 @@ type Pin struct {
 	Account  string       `json:"account"`
 	Family   model.Family `json:"family,omitempty"`
 	LastSeen time.Time    `json:"last_seen"`
+	Finished bool         `json:"finished,omitempty"`
 }
 
 func (a *Agents) Pins() []Pin {
@@ -247,7 +274,7 @@ func (a *Agents) Pins() []Pin {
 	pins := make([]Pin, 0, len(a.agents))
 	for key, ag := range a.agents {
 		if ag.account != "" {
-			pins = append(pins, Pin{Key: key, Account: ag.account, Family: ag.family, LastSeen: ag.lastSeen})
+			pins = append(pins, Pin{Key: key, Account: ag.account, Family: ag.family, LastSeen: ag.lastSeen, Finished: ag.finished})
 		}
 	}
 	sort.Slice(pins, func(i, j int) bool { return pins[i].Key < pins[j].Key })
@@ -262,11 +289,13 @@ func (a *Agents) Restore(pins []Pin) {
 		if ag, ok := a.agents[pin.Key]; ok && !ag.lastSeen.Before(pin.LastSeen) {
 			continue
 		}
-		a.agents[pin.Key] = &agent{account: pin.Account, family: pin.Family, lastSeen: pin.LastSeen}
+		a.agents[pin.Key] = &agent{account: pin.Account, family: pin.Family, lastSeen: pin.LastSeen, finished: pin.Finished}
 	}
 }
 
-// Active counts agents seen within model.ActiveWindow, per account and family.
+// Active counts the agents that work, per account and family. An agent works
+// from its request until a response ends its turn. One that was stopped before
+// that counts for model.ActiveWindow after its last request.
 func (a *Agents) Active(now time.Time) map[string]map[model.Family]int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -277,7 +306,7 @@ func (a *Agents) Active(now time.Time) map[string]map[model.Family]int {
 			delete(a.agents, key)
 			continue
 		}
-		if age > model.ActiveWindow || ag.account == "" {
+		if ag.finished || age > model.ActiveWindow || ag.account == "" {
 			continue
 		}
 		if out[ag.account] == nil {
