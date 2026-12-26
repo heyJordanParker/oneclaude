@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -31,11 +32,11 @@ const (
 	byWeek   = "week"
 )
 
-var breakdowns = []string{"account", "model", "agent", "project", "session", byTime, byMinute}
+var breakdowns = []string{"account", "model", "agent", "project", "worktree", "session", byTime, byMinute}
 
 // totals name the Usage table's last row for each breakdown, and for each
 // step of time.
-var totals = map[string]string{"account": "All accounts", "model": "All models", "agent": "All agents", "project": "All projects", "session": "All sessions", byMinute: "All minutes", byHour: "All hours", byDay: "All days", byWeek: "All weeks"}
+var totals = map[string]string{"account": "All accounts", "model": "All models", "agent": "All agents", "project": "All projects", "worktree": "All worktrees", "session": "All sessions", byMinute: "All minutes", byHour: "All hours", byDay: "All days", byWeek: "All weeks"}
 
 const (
 	chartDays       = 30
@@ -46,8 +47,8 @@ const (
 )
 
 // UsageTable is the Usage section of the Accounts tab and the dashboard: one row per
-// account, model, agent type, project, Claude Code session or step of time of
-// a period, at API list prices, for every project or for one. Rows run from the largest in the chosen units, or newest first
+// account, model, agent type, project, worktree, Claude Code session or step of
+// time of a period, at API list prices, for every project or for one. Rows run from the largest in the chosen units, or newest first
 // by time. Days is the last 30 days, oldest first, each split the same way,
 // or by account for a table by time.
 type UsageTable struct {
@@ -75,7 +76,7 @@ type UsageDay struct {
 
 // Usage adds up the request log for one period, split by one breakdown, and
 // sorts it by "cost" or "tokens". A project limits it to the requests of the
-// folders with that name, or of the one folder at that full path. Every
+// project with that name, or of the one checkout at that full path. Every
 // account shows, with or without requests.
 func (p *Plugin) Usage(period, by, units, project string) UsageTable {
 	p.readRequestLog()
@@ -220,6 +221,8 @@ func keyOf(key dayKey, by string, names map[string]string) string {
 		return key.agent
 	case "project":
 		return key.project
+	case "worktree":
+		return worktreeOf(key.project, key.folder)
 	case "session":
 		return key.session
 	case byHour:
@@ -233,6 +236,16 @@ func keyOf(key dayKey, by string, names map[string]string) string {
 	default:
 		return key.day
 	}
+}
+
+// worktreeOf names a checkout by its project and its folder, as dent/design. The
+// checkout named after its project has the project's name alone, and so has a
+// folder outside any repository, and a request with no checkout recorded.
+func worktreeOf(project, folder string) string {
+	if name := filepath.Base(folder); project != "" && folder != "" && name != project {
+		return project + "/" + name
+	}
+	return project
 }
 
 func labelled(rows map[string]*UsageRow, by string) []UsageRow {
@@ -275,8 +288,8 @@ func labelOf(key, by string) string {
 	}
 }
 
-// inProject is whether a request counted under a folder's name and full path
-// belongs to the project asked for: every project, a folder name, or a path.
+// inProject is whether a request counted under a project and a checkout's full
+// path belongs to the project asked for: every project, its name, or a path.
 func inProject(name, folder, project string) bool {
 	switch {
 	case project == "":

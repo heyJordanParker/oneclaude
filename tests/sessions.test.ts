@@ -20,7 +20,7 @@ test('after /clear, /resume or a fork the pool receives the record of the new se
     await addFilter(tested, { name: 'memory', url: 'http://127.0.0.1:4100/' })
     await tested.startSession({ source, id: `${source}-session` })
     await tested.settle()
-    expect(records.at(-1)?.record).toEqual({ session: `${source}-session`, project: '/Users/turing/dotfiles', agents: {}, filters: [{ name: 'memory', url: 'http://127.0.0.1:4100/' }] })
+    expect(records.at(-1)?.record).toEqual({ session: `${source}-session`, project: '/Users/turing/dotfiles', repository: 'dotfiles', agents: {}, filters: [{ name: 'memory', url: 'http://127.0.0.1:4100/' }] })
   }
 })
 
@@ -35,14 +35,20 @@ test('a session that moves to another project tells the pool, and a cd inside th
   expect(records.length).toBe(sent)
 })
 
-test('a session in a subfolder counts under its checkout, and one outside any checkout under its folder', async () => {
+test('a session in a subfolder or a worktree names its checkout and its repository, and one with no remote only its folder', async () => {
   const { tested, records } = recording()
-  await tested.moveTo('/Users/turing/cmod/cli')
-  await tested.settle()
-  expect(records.at(-1)?.record.project).toBe('/Users/turing/cmod')
-  await tested.moveTo('/Users/turing/notes/drafts')
-  await tested.settle()
-  expect(records.at(-1)?.record.project).toBe('/Users/turing/notes/drafts')
+  const places = {
+    '/Users/turing/cmod/cli': { project: '/Users/turing/cmod', repository: 'cmod' },
+    '/Users/turing/worktrees/speed': { project: '/Users/turing/worktrees/speed', repository: 'cmod' },
+    '/Users/turing/sketches/logo': { project: '/Users/turing/sketches', repository: undefined },
+    '/Users/turing/notes/drafts': { project: '/Users/turing/notes/drafts', repository: undefined },
+  }
+  for (const [folder, { project, repository }] of Object.entries(places)) {
+    await tested.moveTo(folder)
+    await tested.settle()
+    expect(records.at(-1)?.record.project).toBe(project)
+    expect(records.at(-1)?.record.repository).toBe(repository)
+  }
 })
 
 test('a record the pool refuses is logged with the refusal', async () => {
@@ -118,5 +124,5 @@ test('a record waits for a missing management key and goes once the key is enter
   key = 'oneclaude'
   await retries.shift()?.()
   await tested.settle()
-  expect(sent).toEqual([{ session: 'test-session', project: '/Users/turing/dotfiles', agents: {}, filters: [] }])
+  expect(sent).toEqual([{ session: 'test-session', project: '/Users/turing/dotfiles', repository: 'dotfiles', agents: {}, filters: [] }])
 })
