@@ -2,11 +2,6 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
-## [Unreleased]
-
-### Added
-- For mod developers: `oneclaude/Pool` has `panelLink({ page })`, which answers the link to the dashboard or the login page, so your mod can open or copy it where the person is.
-
 ## [0.16.5]
 
 ### Fixed
