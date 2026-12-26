@@ -2,6 +2,11 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.17.3]
+
+### Added
+- A program of yours that calls the proxy itself counts under its own project in the usage by project and by worktree. It names the project in the `OpenAI-Project` header, as the OpenAI libraries do. Until it does, its requests count as Not recorded.
+
 ## [0.17.2]
 
 ### Added
