@@ -2,6 +2,12 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.18.0]
+
+### Added
+- Usage counts the requests your Codex accounts answered, so a project's row holds its GPT requests too. The split by model has a row for each GPT model, such as GPT-6.1 Terra, and the split by account one for each Codex account, such as `ada (Codex)`. They cost what OpenAI's API charges for the tokens, though your ChatGPT plan pays for them. Requests to GPT models from before this version stay missing, because nothing recorded their tokens.
+- The requests by hour, on the dashboard and in `history()` of `oneclaude/Pool`, hold each Codex account. `status()` gives each one's `auth_index`, by which `history()` finds it.
+
 ## [0.17.3]
 
 ### Added
