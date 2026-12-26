@@ -327,9 +327,9 @@ func contains(ids []string, id string) bool {
 
 // requestLine is one request in requests.jsonl. Session is the Claude Code
 // session that sent it, CacheKey the cache key a filter gave it, Agent a
-// subagent's type, Project the repository its session works in, or the folder's
-// name outside any, and Folder the full path of its checkout; each is empty when
-// nothing named it.
+// subagent's type, Project the repository its session works in, the folder's
+// name outside any, or the project a program outside Claude Code named, and
+// Folder the full path of its checkout; each is empty when nothing named it.
 type requestLine struct {
 	At             time.Time    `json:"at"`
 	Session        string       `json:"session,omitempty"`
@@ -650,6 +650,9 @@ func (p *Plugin) observe(rec UsageRecord) {
 	}
 
 	agentType, project, folder := p.placeOf(r.id.Session, r.id.Agent, r.id.Type)
+	if project == "" {
+		project = r.id.Project
+	}
 	line := requestLine{
 		At:             now,
 		Session:        r.id.Session,

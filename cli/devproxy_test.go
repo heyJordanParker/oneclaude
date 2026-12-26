@@ -474,6 +474,33 @@ func TestDevProxyAFilterRewritesTheRequestAndEachEventOfItsResponse(t *testing.T
 
 // TestDevProxyReportsAThrottle runs after the tests above, because it cools
 // every Opus credential.
+func TestDevProxyAProgramOutsideClaudeCodeNamesItsProject(t *testing.T) {
+	devOnly(t)
+	project := fmt.Sprintf("blueprint-%d", rand.Int())
+	req, _ := http.NewRequest("POST", devProxy+"/v1/responses", strings.NewReader(`{"model":"claude-opus-5-5","input":"hi"}`))
+	req.Header.Set("Authorization", "Bearer dev-client")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("OpenAI-Project", project)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("the program's request = %d %s", resp.StatusCode, body)
+	}
+	page, err := http.Get(devProxy + "/v0/resource/plugins/oneclaude/usage.json?period=today&by=project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	usage, _ := io.ReadAll(page.Body)
+	_ = page.Body.Close()
+	if !strings.Contains(string(usage), project) {
+		t.Fatalf("usage by project has no %s: %s", project, usage)
+	}
+}
+
 func TestDevProxyReportsAThrottle(t *testing.T) {
 	devOnly(t)
 	if code := devStatus(t, fmt.Sprintf("throttle-%d", rand.Int()), "", "claude-opus-5-5", "throttle"); code != 429 {
