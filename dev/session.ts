@@ -7,7 +7,7 @@
 // make -C cli dist writes. The home holds no Claude login. launchd is shared by
 // every HOME of the account, and a dev home's cmod serve service takes the
 // label of your own, so the home's launchctl refuses, and its cmod serve runs
-// in the tmux session serve instead.
+// in the tmux session serve instead, and writes to serve.log in that home.
 //
 // bun dev/session.ts <name> [mod folder] [--pool <url>] [--home <folder>]
 //
@@ -94,8 +94,11 @@ const known = (await readFile(state, 'utf8').then((text) => JSON.parse(text) as 
 await write(state, JSON.stringify({ ...known, hasCompletedOnboarding: true, projects: { ...known.projects, [project]: { hasTrustDialogAccepted: true } } }, null, 2))
 
 const log = `${project}.log`
+const serveLog = join(home, 'serve.log')
 const environment = { HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), PATH: `${join(store, 'programs')}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin`, TERM: 'xterm-256color', LANG: 'en_US.UTF-8' }
 const quoted = (parts: readonly string[]): string => ['env', '-i', ...Object.entries(environment).map(([key, value]) => `${key}=${value}`), ...parts].map((part) => `'${part}'`).join(' ')
-if ((await Bun.$`tmux ${server} -f /dev/null has-session -t serve`.nothrow().quiet()).exitCode !== 0) await Bun.$`tmux ${server} -f /dev/null new-session -d -s serve ${quoted([join(store, 'programs/cmod'), 'serve'])}`
-await Bun.$`tmux ${server} -f /dev/null new-session -d -s ${name} -x 160 -y 45 -c ${project} ${quoted([claude, '--plugin-dir', cmodPlugin, '--plugin-dir', mod, '--debug-file', log])}`
+if ((await Bun.$`tmux ${server} -f /dev/null has-session -t serve`.nothrow().quiet()).exitCode !== 0) await Bun.$`tmux ${server} -f /dev/null new-session -d -s serve ${quoted(['sh', '-c', `exec ${join(store, 'programs/cmod')} serve >${serveLog} 2>&1`])}`
+const started = await Bun.$`tmux ${server} -f /dev/null new-session -d -s ${name} -x 160 -y 45 -c ${project} ${quoted([claude, '--plugin-dir', cmodPlugin, '--plugin-dir', mod, '--debug-file', log])}`.nothrow().quiet()
+// The tmux server ends with its last program, so this start fails when cmod serve ended just before it.
+if (started.exitCode !== 0) throw new Error(`tmux started no session ${name}: ${started.stderr.toString().trim()}. cmod serve wrote: ${(await readFile(serveLog, 'utf8').catch(() => '')).trim() || 'nothing'}`)
 console.log(`${name}: Claude Code on ${pool}, the mod from ${mod}, its debug log in ${log}`)
