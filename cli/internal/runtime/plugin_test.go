@@ -1158,6 +1158,48 @@ func TestUsageCountsAProjectsCheckoutsTogetherAndEachWorktreeApart(t *testing.T)
 	check(reloaded, "read back from the log")
 }
 
+// A program that calls the proxy itself runs in no Claude Code session, and
+// names its project as OpenAI's API has a program name one.
+func TestUsageCountsAProgramOutsideClaudeCodeUnderTheProjectItNames(t *testing.T) {
+	t.Parallel()
+	now := testNow
+	cfg, _ := json.Marshal(LifecycleRequest{ConfigYAML: []byte("enabled: true\ndata-dir: " + t.TempDir())})
+	p := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return now }})
+	p.Call(MethodPluginRegister, cfg)
+	sendRecord(t, p, sessionRecord{Session: "s1", Project: "/Users/turing/dent", Repository: "dent"})
+	send := func(rid, session, project string, output int64) {
+		headers := agentHeaders(session, "")
+		headers.Set("OpenAI-Project", project)
+		in := call[RequestInterceptResponse](t, p, MethodRequestInterceptBefore, RequestInterceptRequest{RequestID: "client-" + rid, TraceID: rid, Model: "claude-opus-5-5", Headers: headers})
+		pick := call[SchedulerPickResponse](t, p, MethodSchedulerPick, SchedulerPickRequest{Provider: "claude", Model: "claude-opus-5-5", Options: SchedulerOptions{Headers: in.Headers}, Candidates: []SchedulerAuthCandidate{{ID: "claude-turing@example.com.json", Provider: "claude"}}})
+		call[struct{}](t, p, MethodUsageHandle, UsageRecord{RequestID: "attempt-" + rid, TraceID: rid, Provider: "claude", Model: "claude-opus-5-5", AuthID: pick.AuthID, Detail: UsageDetail{OutputTokens: output}})
+	}
+	send("r1", "", "blueprint", 50)
+	send("r2", "s1", "blueprint", 20)
+	send("r3", "", "", 1)
+
+	check := func(p *Plugin, when string) {
+		t.Helper()
+		for _, by := range []string{"project", "worktree"} {
+			var rows []string
+			for _, row := range usageOf(t, p, "today", by).Rows {
+				rows = append(rows, fmt.Sprintf("%s %d", row.Label, row.Tokens.Output))
+			}
+			if got, want := strings.Join(rows, ", "), "blueprint 50, dent 20, Not recorded 1"; got != want {
+				t.Fatalf("%s: by %s = %s, want %s", when, by, got, want)
+			}
+		}
+	}
+	check(p, "live")
+	p.Shutdown()
+
+	reloaded := New(Options{Name: "oneclaude", NoPoller: true, Now: func() time.Time { return now.Add(time.Minute) }})
+	reloaded.Call(MethodPluginRegister, cfg)
+	defer reloaded.Shutdown()
+	call[ManagementRegistrationResponse](t, reloaded, MethodManagementRegister, ManagementRegistrationRequest{BasePath: "/v0/management", ResourceBasePath: "/v0/resource/plugins/oneclaude"})
+	check(reloaded, "read back from the log")
+}
+
 func TestUsageKeepsNinetyDaysAndPricesALineWithoutItsModelAsItsFamilysNewest(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

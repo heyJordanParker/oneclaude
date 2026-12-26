@@ -19,17 +19,20 @@ const (
 	headerSession   = "X-Claude-Code-Session-Id"
 	headerAgent     = "X-Claude-Code-Agent-Id"
 	headerAgentType = "X-Claude-Code-Agent-Type"
+	headerProject   = "OpenAI-Project"
 )
 
 var userIDSession = regexp.MustCompile(`_session_([a-f0-9-]+)$`)
 
 // Identity names one agent: a Claude Code session plus, for a subagent, its
 // agent id and the type Claude Code sends, which names a built-in type such
-// as Explore and calls every custom one "custom".
+// as Explore and calls every custom one "custom". A program outside Claude Code
+// has no session, and can name its Project in the header OpenAI's API reads.
 type Identity struct {
 	Session string
 	Agent   string
 	Type    string
+	Project string
 }
 
 func (i Identity) Key() string {
@@ -47,7 +50,7 @@ func (i Identity) Subagent() bool {
 }
 
 func FromRequest(headers http.Header, body []byte) Identity {
-	id := Identity{Session: header(headers, headerSession), Agent: header(headers, headerAgent), Type: header(headers, headerAgentType)}
+	id := Identity{Session: header(headers, headerSession), Agent: header(headers, headerAgent), Type: header(headers, headerAgentType), Project: header(headers, headerProject)}
 	if id.Session == "" {
 		id.Session = fromBody(body)
 	}
