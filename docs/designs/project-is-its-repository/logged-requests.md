@@ -11,18 +11,16 @@ A script names them once, on devbox. It stays with the work's thread and never e
 
 ## The worktree
 
-The log holds only the last part of the folder. The transcripts of Claude Code hold the full path of every folder a session worked in, also of the worktrees that are gone. A path under `worktrees/<name>` or `<repository>-worktrees/<name>` is that worktree. Any other path is the checkout Git names for it.
+The log holds only the last part of the folder. cmod lists each session with the full path of its folder and its checkout, also when that worktree is gone. A path under `worktrees/<name>` or `<repository>-worktrees/<name>` is that worktree. Any other path is the checkout Git names for it.
 
-1. A request whose session has a transcript takes the checkout of the folder with the logged name that the session worked in.
-2. Any other request takes the checkout of its repository with the logged name.
-3. When no checkout ever had that name, the folder was a subfolder. It takes the one checkout that folder was seen in.
-4. When it was seen in several, or in none, the request keeps the logged name, as in `claude-roles/claude-modes`.
+1. A request takes the checkout of its own session's folder with the logged name.
+2. Otherwise it takes the checkout of its repository with the logged name.
+3. When no checkout ever had that name, the folder was a subfolder. The request takes the one checkout that folder was seen in, or its session's checkout when Git holds such a subfolder there.
+4. When neither says which, the request keeps the logged name, as in `claude-roles/claude-modes`.
 
-An older request with no session takes steps 2 to 4, so its subfolder never takes a row on a guess.
+An older request with no session takes steps 2 to 4, so it takes no row on a guess.
 
-Tried on the 85 billion tokens step 1 answers, with steps 2 and 3 in its place and the session's own transcript held out: 75,358 million right, 441 million wrong, and 9,260 million with no other session that shows them. The wrong ones are one worktree, php-sharp's `checker`, that no other session worked in, while another worktree has a folder of that name. With every transcript read, as the script does, that worktree is known and none is wrong.
-
-Of the last 30 days' 322 billion tokens, step 1 names 85 billion and steps 2 and 3 name 214 billion. Step 4 is left with 59 million.
+Tried on the 101 billion tokens step 1 answers, with steps 2 and 3 in its place and the request's own session held out: 75,468 million were right and none wrong. For the other 25,645 million no other session showed that folder, so the trial left them open. The script holds nothing out, and names them by step 1.
 
 ## The new log
 

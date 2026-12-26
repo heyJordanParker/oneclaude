@@ -166,14 +166,14 @@ Which repository a session works in: cmod owns that, and oneclaude reads the sam
 2. `go test ./internal/runtime` in `cli`: two repositories with a worktree of one name stand in two rows, a repository and its worktree in one, by worktree each checkout has its own row under its project's name, a full path still answers one checkout, and all of it holds after a reload.
 3. `make -C cli -j2 check` passes.
 4. Three hidden sessions on the dev proxy, one in a subfolder, one in a worktree, and one outside any repository: `usage.json?by=project` has one row for the first two and one for the third, and `by=worktree` one for each. The dashboard shows both.
-5. On devbox after the release: the same total tokens for each day as before, no request whose session cmod knows under another repository's name, and no request whose session has a transcript under another worktree than the transcript shows.
+5. On devbox after the release: the same total tokens for each day as before, no request whose session cmod knows under another repository's name, and no request under another worktree than the folder cmod lists for its session.
 
 ## Done when
 - A repository, its worktree, and its subfolder stand in one row, and two repositories with a worktree of one name in two: checks 1, 2, and 4.
 - The requests already logged stand under their repository and their worktree: check 5.
 
 ## Revisions
-4. The transcripts name the worktree of the days already logged, also of a worktree that is gone, with a trial and a check for it. Revision 3 showed neither.
+5. cmod's list of sessions names the worktree of the days already logged, also of one that is gone, with a trial and a check. Revision 3 had neither, and revision 4 read transcripts, which our rules forbid.
 3. Worktree is one more split of the table, as Jordan asked.
 2. The line under the table names the third kind of Not recorded.
 1. The first.
