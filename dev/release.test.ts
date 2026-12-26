@@ -16,7 +16,7 @@ const shipped = `## [1.0.1]
 - A shipped fix.
 `
 
-test('a release lists its version on main and leaves the changes it does not ship unreleased', async () => {
+test('a release lists its version on main and leaves out the changes it does not ship', async () => {
   const home = await mkdtemp('/tmp/oneclaude-release-')
   const folder = join(home, 'work')
   // Your own git config runs hooks on each commit.
@@ -36,19 +36,22 @@ test('a release lists its version on main and leaves the changes it does not shi
     await git('init', '-q', '-b', 'main')
     await git('remote', 'add', 'origin', join(home, 'origin.git'))
     await cp(join(root, 'dev/release.sh'), join(folder, 'dev/release.sh'))
-    await cp(join(root, 'dev/changelog.mjs'), join(folder, 'dev/changelog.mjs'))
-    await cp(join(root, '.gitattributes'), join(folder, '.gitattributes'))
     await commit('chore: release 1.0.0', '1.0.0', last)
     await git('tag', 'v1.0.0')
-    await commit('feat: work on main', '1.0.0', `## [Unreleased]\n\n### Added\n- An unfinished feature.\n\n### Fixed\n- An unfinished fix.\n- A shipped fix.\n\n${last}`)
+    await Bun.write(join(folder, 'unfinished.txt'), 'unfinished')
+    await commit('feat: an unfinished feature', '1.0.0', last)
+    await Bun.write(join(folder, 'fix.txt'), 'fixed')
+    await commit('fix: a finished fix', '1.0.0', last)
+    const fix = (await git('rev-parse', 'HEAD')).trim()
     await git('switch', '-qc', 'release-1.0.1', 'v1.0.0')
+    await git('cherry-pick', '-x', fix)
     await commit('chore: release 1.0.1', '1.0.1', `${shipped}\n${last}`)
     await git('tag', 'v1.0.1')
     // The tag cmod publish pushes last, so the script takes 1.0.1 as published.
     await git('tag', 'oneclaude--v1.0.1')
     await git('push', '-q', '--tags', 'origin', 'main', 'release-1.0.1')
 
-    const listed = `# Changelog\n\n## [Unreleased]\n\n### Added\n- An unfinished feature.\n\n### Fixed\n- An unfinished fix.\n\n${shipped}\n${last}`
+    const listed = `# Changelog\n\n${shipped}\n${last}`
     await release()
     expect(await mainHas('CHANGELOG.md')).toBe(listed)
     expect(JSON.parse(await mainHas('.claude-plugin/plugin.json'))).toEqual({ version: '1.0.1' })

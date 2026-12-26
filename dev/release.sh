@@ -22,8 +22,7 @@ fi
 last=$(git describe --tags --abbrev=0 --match 'v*' --exclude "v$version" "v$version")
 git fetch --quiet origin main
 git checkout --quiet --detach FETCH_HEAD
-merge_changelog=(-c "merge.changelog.driver=node dev/changelog.mjs %A %B $version")
-git "${merge_changelog[@]}" cherry-pick --empty=drop $(git rev-list --reverse --invert-grep --grep='^(cherry picked from commit' "$last..v$version" -- .claude-plugin)
-git push origin HEAD:main || { git fetch --quiet origin main && git "${merge_changelog[@]}" rebase FETCH_HEAD && git push origin HEAD:main; }
+git cherry-pick --empty=drop $(git rev-list --reverse --invert-grep --grep='^(cherry picked from commit' "$last..v$version" -- .claude-plugin)
+git push origin HEAD:main || { git fetch --quiet origin main && git rebase FETCH_HEAD && git push origin HEAD:main; }
 git checkout --quiet "$branch"
 echo "main lists $version"

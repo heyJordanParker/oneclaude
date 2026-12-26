@@ -81,4 +81,6 @@ A tmux text capture drops the Nerd Font glyphs at each end of a bar, so check a 
 
 ## Write the changelog
 
+Only the commit that raises the version changes `CHANGELOG.md`. A fix or a feature leaves it alone, and its commit message says what changed for people, because nobody knows yet which version ships it.
+
 `CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com). Its sections are the release notes, and Claude Code's update notice shows them to the people who use oneclaude, so write what changed for them, not for the code. [Releasing](docs/releasing.md) publishes a version.
