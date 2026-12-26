@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// A prompt is the blocks Anthropic caches in order: the tools, the system
+// A prompt is the blocks Anthropic caches in order for each model: the tools, the system
 // prompt, then each message's blocks. prefixesOf fingerprints the prompt up
 // to each message block, so two requests whose messages start alike share
 // those fingerprints, whatever their session. Only message blocks count,
@@ -20,6 +20,7 @@ import (
 // cache, where an account holds the prompt once it answered.
 func prefixesOf(body []byte) (all, marked []string) {
 	var prompt struct {
+		Model    string            `json:"model"`
 		Tools    []json.RawMessage `json:"tools"`
 		System   json.RawMessage   `json:"system"`
 		Messages []struct {
@@ -31,6 +32,7 @@ func prefixesOf(body []byte) (all, marked []string) {
 		return nil, nil
 	}
 	sum := sha256.New()
+	sum.Write([]byte(prompt.Model))
 	for _, tool := range prompt.Tools {
 		sum.Write(uncached(tool))
 	}
@@ -106,21 +108,16 @@ func isMarked(block json.RawMessage) bool {
 	return bytes.Contains(block, cacheControl) && !bytes.Equal(uncached(block), block)
 }
 
-// Caches remembers which account holds each prompt and each cache key's
-// group, so a new conversation that shares one goes to the account that
-// cached it.
+// Caches remembers when each account last held each prompt and each cache
+// key's group, so a conversation goes to the account that cached the most of
+// its prompt.
 type Caches struct {
-	mu     sync.Mutex
-	places map[string]place
-}
-
-type place struct {
-	account string
-	at      time.Time
+	mu   sync.Mutex
+	held map[string]map[string]time.Time
 }
 
 func NewCaches() *Caches {
-	return &Caches{places: map[string]place{}}
+	return &Caches{held: map[string]map[string]time.Time{}}
 }
 
 // Hold records that account holds each fingerprint as of now.
@@ -131,17 +128,33 @@ func (c *Caches) Hold(account string, now time.Time, fps ...string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, fp := range fps {
-		c.places[fp] = place{account: account, at: now}
+		if c.held[fp] == nil {
+			c.held[fp] = map[string]time.Time{}
+		}
+		c.held[fp][account] = now
 	}
 }
 
-// Holder is the account that cached the longest of fps within ttl.
-func (c *Caches) Holder(fps []string, now time.Time, ttl time.Duration) string {
+// Holder is the account that cached the longest of fps within ttl. When
+// several did, it is own if own is one of them, else the last to send it.
+func (c *Caches) Holder(fps []string, own string, now time.Time, ttl time.Duration) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i := len(fps) - 1; i >= 0; i-- {
-		if p, ok := c.places[fps[i]]; ok && now.Sub(p.at) <= ttl {
-			return p.account
+		var last string
+		for account, at := range c.held[fps[i]] {
+			if now.Sub(at) > ttl {
+				continue
+			}
+			if account == own {
+				return own
+			}
+			if last == "" || at.After(c.held[fps[i]][last]) {
+				last = account
+			}
+		}
+		if last != "" {
+			return last
 		}
 	}
 	return ""
@@ -154,12 +167,17 @@ const cachesKept = 20000
 func (c *Caches) Forget(now time.Time, ttl time.Duration, kept int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.places) <= kept {
+	if len(c.held) <= kept {
 		return
 	}
-	for fp, p := range c.places {
-		if now.Sub(p.at) > ttl {
-			delete(c.places, fp)
+	for fp, accounts := range c.held {
+		for account, at := range accounts {
+			if now.Sub(at) > ttl {
+				delete(accounts, account)
+			}
+		}
+		if len(accounts) == 0 {
+			delete(c.held, fp)
 		}
 	}
 }

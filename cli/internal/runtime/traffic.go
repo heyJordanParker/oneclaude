@@ -27,12 +27,13 @@ import (
 const (
 	headerKey     = "X-Oneclaude-Key"
 	headerFamily  = "X-Oneclaude-Family"
+	headerCached  = "X-Oneclaude-Cached"
 	headerPrefer  = "X-Oneclaude-Prefer"
 	headerGroup   = "X-Oneclaude-Group"
 	headerPrompts = "X-Oneclaude-Prompts"
 )
 
-var bridgeHeaders = []string{headerKey, headerFamily, headerPrefer, headerGroup, headerPrompts}
+var bridgeHeaders = []string{headerKey, headerFamily, headerCached, headerPrefer, headerGroup, headerPrompts}
 
 const (
 	claudeProvider = "claude"
@@ -89,13 +90,15 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 		sent = req.Body
 	}
 	prompts, marked := prefixesOf(sent)
-	holder := p.caches.Holder(prompts, now, s.AffinityTTL)
-	if group != "" {
-		holder = p.caches.Holder([]string{group}, now, s.AffinityTTL)
-		headers.Set(headerGroup, group)
+	own, _ := p.agents.Bound(key, now, s.AffinityTTL)
+	if cached := p.caches.Holder(prompts, own, now, s.AffinityTTL); cached != "" {
+		headers.Set(headerCached, cached)
 	}
-	if holder != "" {
-		headers.Set(headerPrefer, holder)
+	if group != "" {
+		headers.Set(headerGroup, group)
+		if holder := p.caches.Holder([]string{group}, "", now, s.AffinityTTL); holder != "" {
+			headers.Set(headerPrefer, holder)
+		}
 	}
 	if len(marked) > 0 {
 		headers.Set(headerPrompts, strings.Join(marked, " "))
@@ -228,14 +231,18 @@ func (p *Plugin) pick(req SchedulerPickRequest) SchedulerPickResponse {
 	now := p.now()
 	p.remember(ids)
 
-	prefer := headers.Get(headerPrefer)
+	cached, prefer := headers.Get(headerCached), headers.Get(headerPrefer)
 	account, bound := p.agents.Bound(key, now, s.AffinityTTL)
-	if !bound || !contains(ids, account) || p.loginFailsOn(account) {
+	cands := p.candidates(ids, family, now)
+	switch {
+	case !bound || !contains(ids, account) || p.loginFailsOn(account):
 		var ok bool
-		if account, ok = p.place(ids, prefer, family, now, s); !ok {
+		if account, ok = place(cands, []string{cached, prefer}, now, s); !ok {
 			return SchedulerPickResponse{Handled: false}
 		}
 		bound = false
+	case cached != account && takes(cands, cached, now, s):
+		account, bound = cached, false
 	}
 	p.agents.Touch(key, account, family, now)
 	if group := headers.Get(headerGroup); group != "" && (!bound || prefer == "" || account == prefer) {
@@ -247,19 +254,22 @@ func (p *Plugin) pick(req SchedulerPickRequest) SchedulerPickResponse {
 	return SchedulerPickResponse{AuthID: account, Handled: true}
 }
 
-// place picks a new agent's account: the one that holds its prompt while
-// that account takes agents under its limit, as inference gateways send a
-// request to the server that holds its cached prefix, else the account the
-// pool's shares pick.
-func (p *Plugin) place(ids []string, prefer string, family model.Family, now time.Time, s model.Settings) (string, bool) {
-	cands := p.candidates(ids, family, now)
-	for _, c := range cands {
-		if c.ID == prefer && c.Room(s.LimitsOn, now) {
-			return c.ID, true
+// place picks a new agent's account: the first of prefer that takes agents
+// under its limit, as inference gateways send a request to the server that
+// holds its cached prefix, else the account the shares pick.
+func place(cands []route.Candidate, prefer []string, now time.Time, s model.Settings) (string, bool) {
+	for _, id := range prefer {
+		if takes(cands, id, now, s) {
+			return id, true
 		}
 	}
 	best, ok := route.Best(cands, now, s.LimitsOn)
 	return best.ID, ok
+}
+
+// takes reports whether the account id is offered and has room.
+func takes(cands []route.Candidate, id string, now time.Time, s model.Settings) bool {
+	return slices.ContainsFunc(cands, func(c route.Candidate) bool { return c.ID == id && c.Room(s.LimitsOn, now) })
 }
 
 func governs(req SchedulerPickRequest) bool {

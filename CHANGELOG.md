@@ -8,6 +8,7 @@ What changed in each version of oneclaude, for the people who use it. cmod publi
 - For mod developers: `oneclaude/Pool` has `panelLink({ page })`, which answers the link to the dashboard or the login page, so your mod can open or copy it where the person is.
 
 ### Fixed
+- Sessions that share text, such as an agent's branches, read it from one account's cache again after one of them moved to another account. Before, that session stayed away for as long as it worked, and each account wrote the shared text to its own cache.
 - Usage by project, session, and agent type counts a request that was sent again after a failed connection. Before, only the usage by account and model counted it.
 
 ## [0.16.2]
