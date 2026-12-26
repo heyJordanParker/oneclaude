@@ -580,3 +580,41 @@ func TestARequestTheProxySendsAgainAfterAFailureKeepsItsSessionInTheLog(t *testi
 		t.Fatalf("the answer counts for session %q and key %q, want branch and memory-4f2a", lines[1].Session, lines[1].CacheKey)
 	}
 }
+
+func TestARecordMovesOutOfTheFolderCmodCleansWhenThePluginLoads(t *testing.T) {
+	dir := t.TempDir()
+	// cmod keeps a session's values in a mod's sessions folder, and deletes
+	// each file there that names no transcript and is a day old.
+	cleaned := filepath.Join(dir, "sessions")
+	if err := os.MkdirAll(cleaned, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"s1.json": `{"session":"s1","project":"/Users/turing/dotfiles","filters":[{"name":"memory","url":"http://127.0.0.1:7777/"}]}`,
+		"s2.json": `{"transcript":"/Users/turing/.claude/projects/cmod/s2.jsonl","values":{}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(cleaned, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var first recordSet
+	first.load(dir, time.Now())
+	if err := first.save(sessionRecord{Session: "s3", Project: "/Users/turing/cmod"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(cleaned, "s2.json")); err != nil {
+		t.Fatalf("the values cmod keeps for s2: %v, want them left alone", err)
+	}
+	if err := os.RemoveAll(cleaned); err != nil {
+		t.Fatal(err)
+	}
+
+	var again recordSet
+	again.load(dir, time.Now())
+	if got := again.of("s1"); got.Project != "/Users/turing/dotfiles" || len(got.Filters) != 1 {
+		t.Fatalf("s1's record after cmod's cleanup and a reload = %+v, want its project and its filter", got)
+	}
+	if got := again.of("s3"); got.Project != "/Users/turing/cmod" {
+		t.Fatalf("s3's record after cmod's cleanup and a reload = %+v, want its project", got)
+	}
+}
