@@ -2,6 +2,15 @@
 
 What changed in each version of oneclaude, for the people who use it. cmod publish releases the section for the version, and cmod's Settings shows it.
 
+## [0.17.0]
+
+### Added
+- Usage splits by worktree on the dashboard, with a row such as `dent/design` for each. Other mods ask for it with `usage({ by: 'worktree' })`.
+
+### Changed
+- A project in Usage is its Git repository, so one row holds all its worktrees and subfolders. Before, each folder had a row, and two projects with a worktree of one name shared it. Your requests from before this version keep their folder's name.
+- `usage({ project })` with a name counts the whole repository. A full path still counts one checkout.
+
 ## [0.16.5]
 
 ### Fixed
