@@ -12,7 +12,7 @@ oneclaude needs nothing from you once it is installed. Every new conversation go
 - **63%** is how much of the week's quota your accounts have used: the average of every Claude account oneclaude has a reading for.
 - **19% over pace** is how fast your accounts spend right now: the quota their requests of the last 15 minutes used, against the quota every account has left until its reset. 19% over means that rate would run out before the refills, and under pace means quota would be left over. Start more agents and it rises within a minute, stop them and it falls to 100% under within 15 minutes. oneclaude reads what a request uses from its list price and how much quota each account's requests used per dollar over its last week and this one, because Anthropic sizes accounts on the same plan differently: the same requests can fill one account half again as fast as another. An account that used no quota in those weeks counts at the rate of all accounts together, and a new install shows a pace from its first request after an account's reading rises. The text turns green under pace and orange over it, red more than 25% over, and stays plain within 5%.
 - **next refill in 2d** is when the next account's week resets.
-- **14 agents** is how many Claude Code conversations and subagents run on your accounts now.
+- **14 agents** is how many Claude Code conversations and subagents work on your accounts now. One that finished, or waits for your next message, isn't counted.
 - **`+`** opens the Accounts tab, and **`-`** closes it.
 
 The line is cmod's widget `Combined usage`. Open Settings with `/mods`, then go to cmod, Widgets, to move it to another row or side, onto the Sidebar's Dashboard, or hide it.

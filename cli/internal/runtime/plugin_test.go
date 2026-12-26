@@ -135,6 +135,45 @@ func TestANewConversationGoesToTheAccountMostBehind(t *testing.T) {
 	}
 }
 
+func TestAFinishedAgentLeavesItsPlaceAndKeepsItsAccount(t *testing.T) {
+	t.Parallel()
+	p := newTestPlugin(t, enabled)
+	accounts := []string{"a", "b"}
+	answered := func(rid, agent, stopReason string) string {
+		t.Helper()
+		account, in := send(t, p, rid, "main", agent, "claude-fable-5", accounts, weekly(0.3, 72*time.Hour), 200)
+		if in.Terminate {
+			t.Fatalf("%s was refused", agent)
+		}
+		chunk(t, p, "client-"+rid, `data: {"type":"message_delta","delta":{"stop_reason":"`+stopReason+`"},"usage":{"output_tokens":3}}`)
+		chunk(t, p, "client-"+rid, `data: {"type":"message_stop"}`)
+		return account
+	}
+	home := map[string]string{}
+	for i := range 12 {
+		agent := fmt.Sprintf("finished%d", i)
+		home[agent] = answered("f"+agent, agent, "end_turn")
+	}
+	if got := p.Status().Pool.Agents; got != 0 {
+		t.Fatalf("%d agents run, want none after each ended its turn", got)
+	}
+	for i := range 12 {
+		answered(fmt.Sprintf("w%d", i), fmt.Sprintf("working%d", i), "tool_use")
+	}
+	if got := p.Status().Pool.Agents; got != 12 {
+		t.Fatalf("%d agents run, want the 12 that run a tool", got)
+	}
+	if _, in := send(t, p, "new", "main", "new", "claude-fable-5", accounts, nil, 200); !in.Terminate {
+		t.Fatal("a new subagent started while 12 agents worked, the limit of both accounts")
+	}
+	if got := answered("again", "finished0", "tool_use"); got != home["finished0"] {
+		t.Fatalf("a finished agent went on at %s, want %s, which holds its cache", got, home["finished0"])
+	}
+	if got := p.Status().Pool.Agents; got != 13 {
+		t.Fatalf("%d agents run, want 13 once a finished one works again", got)
+	}
+}
+
 func TestANewSubagentIsRefusedWhenEveryAccountIsFull(t *testing.T) {
 	t.Parallel()
 	p := newTestPlugin(t, enabled)

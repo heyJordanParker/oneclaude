@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -495,6 +496,7 @@ func filterRefusal(f Filter, err error) RequestInterceptResponse {
 // Code cancelled. events are what Claude Code read of it so far, kept while an
 // interface filter hears it once it ends.
 type response struct {
+	key     string
 	filters []Filter
 	chain   chain
 	at      time.Time
@@ -539,15 +541,15 @@ func (p *Plugin) tellResponse(id string, r *response, body json.RawMessage) {
 	}
 }
 
-// expectResponse keeps the filters that rewrite the response to request id
-// until its last event, or 30 minutes after an event of one that stopped.
-func (p *Plugin) expectResponse(id string, filters []Filter, c chain, now time.Time) {
-	if id == "" || len(filters) == 0 {
+// expectResponse keeps the agent the response to request id is for, by its
+// key, and the filters that rewrite it, until its last event, or 30 minutes after an event of one that stopped.
+func (p *Plugin) expectResponse(id, key string, filters []Filter, c chain, now time.Time) {
+	if id == "" || key == "" && len(filters) == 0 {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.responses[id] = &response{filters: filters, chain: c, at: now}
+	p.responses[id] = &response{key: key, filters: filters, chain: c, at: now}
 	for id, r := range p.responses {
 		if now.Sub(r.at) > 30*time.Minute {
 			delete(p.responses, id)
@@ -579,6 +581,21 @@ func isLast(event json.RawMessage) bool {
 	}
 	_ = json.Unmarshal(event, &head)
 	return head.Type == "message_stop" || head.Type == "error"
+}
+
+// endsTurn reports whether an event of a stream, or a whole response, ends its
+// agent's turn. After tool_use Claude Code runs the tool and sends its result,
+// and after pause_turn it sends the response back to go on.
+func endsTurn(body json.RawMessage) bool {
+	var said struct {
+		StopReason string `json:"stop_reason"`
+		Delta      struct {
+			StopReason string `json:"stop_reason"`
+		} `json:"delta"`
+	}
+	_ = json.Unmarshal(body, &said)
+	reason := cmp.Or(said.StopReason, said.Delta.StopReason)
+	return reason != "" && reason != "tool_use" && reason != "pause_turn"
 }
 
 // filterResponse runs one event, or a whole response, through the response's
@@ -638,6 +655,9 @@ func (p *Plugin) interceptChunk(payload []byte) ([]byte, error) {
 	if !ok {
 		return okEnvelope(emptyResult)
 	}
+	if endsTurn(event) {
+		p.agents.Finish(r.key)
+	}
 	p.mu.Lock()
 	refused := r.refused
 	p.mu.Unlock()
@@ -677,6 +697,9 @@ func (p *Plugin) interceptResponse(payload []byte) ([]byte, error) {
 	r, ok := p.takeResponse(req.RequestID, true)
 	if !ok {
 		return okEnvelope(emptyResult)
+	}
+	if endsTurn(req.Body) {
+		p.agents.Finish(r.key)
 	}
 	out, refusal := p.filterResponse(req.RequestID, req.Body, true, r, r.chain)
 	if refusal == nil {

@@ -290,8 +290,13 @@ func TestDevProxyRefusesANewSubagentWhenEveryAccountIsFull(t *testing.T) {
 	devOnly(t)
 	session := fmt.Sprintf("pool-%d", rand.Int())
 	for i := 1; i <= 12; i++ {
-		if code := devStatus(t, session, fmt.Sprintf("agent-%d", i), "claude-fable-5", "hi"); code != 200 {
-			t.Fatalf("fable subagent %d = %d, want 200", i, code)
+		if code := devStatus(t, session, fmt.Sprintf("finished-%d", i), "claude-fable-5", "hi"); code != 200 {
+			t.Fatalf("fable subagent %d that ends its turn = %d, want 200", i, code)
+		}
+	}
+	for i := 1; i <= 12; i++ {
+		if code := devStatus(t, session, fmt.Sprintf("agent-%d", i), "claude-fable-5", "run a tool"); code != 200 {
+			t.Fatalf("fable subagent %d = %d, want 200, as the finished ones left their places", i, code)
 		}
 	}
 	resp := devSend(t, session, "agent-13", "claude-fable-5", "hi")
