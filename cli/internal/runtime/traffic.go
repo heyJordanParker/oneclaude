@@ -508,7 +508,11 @@ func (p *Plugin) observe(rec UsageRecord) {
 	rid := requestKey(rec.TraceID, rec.RequestID)
 	p.mu.Lock()
 	r, tracked := p.requests[rid]
-	delete(p.requests, rid)
+	// The proxy sends a failed request again, on another account too, under
+	// the same trace id, so only an answer ends it.
+	if !rec.Failed {
+		delete(p.requests, rid)
+	}
 	p.mu.Unlock()
 	family := r.family
 	if family == "" {
