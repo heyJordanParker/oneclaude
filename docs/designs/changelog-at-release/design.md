@@ -65,7 +65,7 @@ Deleted: `dev/changelog.mjs`, `.gitattributes`, the merge setting in `dev/releas
 ### Capabilities
 none, because it is how a version reaches people
 ### Precedent
-GitLab Flow with release branches, and GitLab's changelog. Deviation: GitLab writes each entry from the commit's title. Here the agent writes it for the people who use oneclaude, because Claude Code shows it to them.
+GitLab Flow with release branches, and GitLab's changelog. Deviation: GitLab takes each entry from the title of a commit marked with a `Changelog` line. Here the agent writes the entry from the whole message, because Claude Code shows it to the people who use oneclaude, and one version holds a few commits, not hundreds.
 ### API
 - `dev/release.sh` releases the version of its branch and lists it on `main`
 
