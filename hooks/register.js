@@ -8862,7 +8862,7 @@ function addressOf(line) {
   return;
 }
 
-// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Fojv23/release/src/proxy.ts
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4LpIw9/release/src/proxy.ts
 var LOCAL_POOL = "http://127.0.0.1:8317";
 async function baseUrlOf() {
   const env = (await settings.user.read())["env"];
@@ -8892,7 +8892,7 @@ async function manage(mod, key, path, init = {}) {
   return response;
 }
 
-// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Fojv23/release/src/retry.ts
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4LpIw9/release/src/retry.ts
 var RETRY_MS = [1000, 2000, 4000, 8000, 16000];
 function retryOf(mod, again) {
   let failures = 0;
@@ -8908,7 +8908,7 @@ function retryOf(mod, again) {
   };
 }
 
-// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Fojv23/release/src/record.ts
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4LpIw9/release/src/record.ts
 function checked(input) {
   const { name, url, interface: provided, metadata, responses, timeoutSeconds, failOpen, observabilityMode } = input;
   if (typeof name !== "string" || name === "")
@@ -8935,19 +8935,24 @@ function named(filters, name) {
   return filters.find((filter) => filter.name === name);
 }
 var GIT_MS = 1e4;
-function checkoutOf(mod) {
+function placeOf(mod) {
   let known;
   return async (folder) => {
     if (known?.folder === folder)
-      return known.checkout;
+      return known.place;
+    const git = async (...args) => {
+      const { exitCode, stdout } = await process.run(["git", ...args], { cwd: folder, timeoutMs: GIT_MS });
+      return exitCode === 0 && stdout.trim() !== "" ? stdout.trim() : undefined;
+    };
     try {
-      const { exitCode, stdout } = await process.run(["git", "rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: GIT_MS });
-      const checkout = exitCode === 0 && stdout.trim() !== "" ? stdout.trim() : folder;
-      known = { folder, checkout };
-      return checkout;
+      const [checkout, origin] = await Promise.all([git("rev-parse", "--show-toplevel"), git("config", "--get", "remote.origin.url")]);
+      const repository = checkout === undefined ? undefined : /([^/:]+?)(?:\.git)?\/*$/.exec(origin ?? "")?.[1];
+      const place = { project: checkout ?? folder, ...repository === undefined ? {} : { repository } };
+      known = { folder, place };
+      return place;
     } catch (error) {
       mod.log(`Git did not name the checkout of ${folder}: ${String(error)}`);
-      return folder;
+      return { project: folder };
     }
   };
 }
@@ -8956,7 +8961,7 @@ function recordOf2(mod, changed) {
   let agents = {};
   let confirmed;
   let turn;
-  const checkout = checkoutOf(mod);
+  const place = placeOf(mod);
   const refused = new Map;
   const takenNow = () => {
     const { taken } = mod.state.session;
@@ -8997,11 +9002,11 @@ function recordOf2(mod, changed) {
     mod.state.memory.pool = pool;
     if (mod.state.session.taken !== null && mod.state.session.taken.pool !== pool)
       take(null);
-    const [project, ...running] = await Promise.all([checkout(sessions.current.project), ...wanted.map((filter) => mods.isLoaded(filter.name))]);
+    const [{ project, repository }, ...running] = await Promise.all([place(sessions.current.project), ...wanted.map((filter) => mods.isLoaded(filter.name))]);
     if (sessions.current.id !== session)
       return true;
     const known = agents;
-    const bodyOf = (filters) => JSON.stringify({ session, project, agents: known, filters });
+    const bodyOf = (filters) => JSON.stringify({ session, project, repository, agents: known, filters });
     const tried = async (filters) => {
       const body = bodyOf(filters);
       if (`${pool} ${body}` === confirmed)
@@ -9112,13 +9117,13 @@ function reasonOf(text) {
   }
 }
 
-// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Fojv23/release/src/state.ts
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4LpIw9/release/src/state.ts
 var initialState = {
   memory: { pool: LOCAL_POOL, keyAnswer: null },
   session: { filters: [], taken: null }
 };
 
-// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Fojv23/release/src/mod.tsx
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4LpIw9/release/src/mod.tsx
 async function checkKey(mod, key) {
   mod.state.memory.pool = await poolOf();
   const response = await http.fetch(`${mod.state.memory.pool}/v0/management/plugins/oneclaude/status`, { headers: { Authorization: `Bearer ${key}` } }).catch(() => {
@@ -9188,7 +9193,7 @@ var oneclaude = defineMod({
   }
 });
 
-// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-Fojv23/release/hooks/register.ts
+// ../../../var/folders/t0/0bwlr70s62g8frgryzv4p4fr0000gn/T/cmod-publish-oneclaude-4LpIw9/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, oneclaude, options);
 }
