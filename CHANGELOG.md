@@ -7,6 +7,8 @@ What changed in each version of oneclaude, for the people who use it. cmod publi
 ### Added
 - For mod developers: `oneclaude/Pool` has `panelLink({ page })`, which answers the link to the dashboard or the login page, so your mod can open or copy it where the person is.
 
+## [0.16.5]
+
 ### Fixed
 - A session keeps its project and its filters after the proxy restarts, also when it has worked for more than a day. Before, its requests could count as Not recorded and go out without the filter, because cmod deleted the session's record.
 
