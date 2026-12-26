@@ -26,7 +26,12 @@ type sessionRecord struct {
 }
 
 const (
-	recordsFolder = "sessions"
+	// recordsFolder is not sessions, because cmod keeps its own files in the
+	// sessions folder of each mod's data, and deletes every other one there a
+	// day after its last change.
+	recordsFolder = "records"
+	// oldRecordsFolder held the records before 0.16.5.
+	oldRecordsFolder = "sessions"
 	// recordsKept is how long a session's record outlives its last change.
 	recordsKept = 30 * 24 * time.Hour
 )
@@ -46,6 +51,7 @@ type recordSet struct {
 func (s *recordSet) load(dir string, now time.Time) {
 	records := map[string]sessionRecord{}
 	folder := filepath.Join(dir, recordsFolder)
+	moveRecords(filepath.Join(dir, oldRecordsFolder), folder)
 	entries, _ := os.ReadDir(folder)
 	for _, entry := range entries {
 		path := filepath.Join(folder, entry.Name())
@@ -65,6 +71,21 @@ func (s *recordSet) load(dir string, now time.Time) {
 	s.mu.Lock()
 	s.dir, s.records = dir, records
 	s.mu.Unlock()
+}
+
+// moveRecords moves the records in from to folder, and leaves the files cmod
+// keeps there.
+func moveRecords(from, folder string) {
+	entries, _ := os.ReadDir(from)
+	for _, entry := range entries {
+		var r sessionRecord
+		path := filepath.Join(from, entry.Name())
+		if usage.ReadJSON(path, &r) != nil || r.Session == "" || r.Session+".json" != entry.Name() {
+			continue
+		}
+		_ = os.MkdirAll(folder, 0o700)
+		_ = os.Rename(path, filepath.Join(folder, entry.Name()))
+	}
 }
 
 func (s *recordSet) of(sessionID string) sessionRecord {

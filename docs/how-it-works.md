@@ -116,7 +116,7 @@ The plugin keeps its files in cmod's data folder for oneclaude, `~/.local/share/
 - `agents.json`: each conversation's account;
 - `requests.jsonl`: one line per request, kept for 90 days, with its Claude Code session, the cache key a filter gave it, its account, model, agent type, project, and tokens, which Usage and the dashboard's history add up;
 - `install.key`: a random salt for the account ids it writes there;
-- `sessions/<session id>.json`: each session's record, kept 30 days after its last change.
+- `records/<session id>.json`: each session's record, kept 30 days after its last change. cmod keeps its own files in `sessions/` beside it.
 
 A request's agent type and project come from its session's record, which the oneclaude mod in that session sends the plugin, from whichever machine it runs on. The record holds the Git checkout the session runs in, or its folder outside any checkout, the type of each subagent it started, and its filters ([Filters](filters.md)). Claude Code sends a custom agent's type only as `custom`, and no folder, so the requests alone can't say either. The mod sends the record as the session starts, as each subagent starts, and as a filter changes, with the proxy's management key. A request from a session that runs no oneclaude mod counts as Not recorded.
 
