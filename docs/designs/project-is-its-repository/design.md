@@ -39,7 +39,7 @@ A person who wants to spend less knows which project spends, and which of its wo
 none
 
 ## Current state
-The table by project has a row for each folder name.
+Each folder name has a row.
 
 ## Solution
 A project is its Git repository. The mod reads the repository's name beside the checkout, the proxy counts by it, and the requests already logged get their repository and worktree once. The table splits by either.
@@ -47,12 +47,12 @@ A project is its Git repository. The mod reads the repository's name beside the 
 ## User's perspective
 Every worktree and subfolder of php-sharp counts as `php-sharp`. Work outside any repository, or in one with no `origin` remote, keeps its folder's name. Of the last 30 days, 9 of 322 billion tokens move to Not recorded, because their folder's name can't say which project it was.
 
-Under Worktree they see `dent/design` apart from the rest of `dent`. They give up nothing.
+Worktree shows `dent/design` apart from the rest of `dent`.
 
 ## UX
 Jordan opens Usage, picks 30 days and Project. `dent` stands on top with 109 billion tokens, and `php-sharp` follows with 90 billion. Before, `design` stood on top with 95 billion, and `dent` had 4. He presses Worktree and reads that `dent/design` used most of it.
 
-- **Worktree**, one more choice of the split, between Project and Time, drawn as the others are. Jordan asked for it. Its rows are `<project>/<folder>`, as `dent/design` and `php-sharp/speed`. The checkout named after its project is that name alone, `dent`, and so is a folder outside any repository. They add up to the project's row.
+- **Worktree**, one more choice of the split, between Project and Time. Jordan asked for it. Its rows are `<project>/<folder>`, as `dent/design` and `php-sharp/speed`. The checkout named after its project is that name alone, `dent`, and so is a folder outside any repository. They add up to the project's row.
 - **Not recorded**, under the table, names a third kind: "and from a folder whose name can't say which project it was". It shows under Worktree too.
 
 ```diff
@@ -166,13 +166,14 @@ Which repository a session works in: cmod owns that, and oneclaude reads the sam
 2. `go test ./internal/runtime` in `cli`: two repositories with a worktree of one name stand in two rows, a repository and its worktree in one, by worktree each checkout has its own row under its project's name, a full path still answers one checkout, and all of it holds after a reload.
 3. `make -C cli -j2 check` passes.
 4. Three hidden sessions on the dev proxy, one in a subfolder, one in a worktree, and one outside any repository: `usage.json?by=project` has one row for the first two and one for the third, and `by=worktree` one for each. The dashboard shows both.
-5. On devbox after the release: the same total tokens for each day as before, and no request whose session cmod knows stands under another name than its repository's.
+5. On devbox after the release: the same total tokens for each day as before, no request whose session cmod knows under another repository's name, and no request whose session has a transcript under another worktree than the transcript shows.
 
 ## Done when
 - A repository, its worktree, and its subfolder stand in one row, and two repositories with a worktree of one name in two: checks 1, 2, and 4.
-- The requests already logged stand under their repository: check 5.
+- The requests already logged stand under their repository and their worktree: check 5.
 
 ## Revisions
-3. Worktree is one more split of the Usage table, as Jordan asked when he approved the rest. Each logged request keeps the worktree its folder names.
-2. The line under the table names the third kind of Not recorded, as the review of revision 1 found.
+4. The transcripts name the worktree of the days already logged, also of a worktree that is gone, with a trial and a check for it. Revision 3 showed neither.
+3. Worktree is one more split of the table, as Jordan asked.
+2. The line under the table names the third kind of Not recorded.
 1. The first.
