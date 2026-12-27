@@ -44,7 +44,7 @@ A new conversation whose messages start the way another conversation's do, such 
 
 An account runs only so many agents of one model at once before Anthropic throttles it. oneclaude keeps a limit for each plan and model family. The defaults for Claude Max 20x are 19 Opus and 6 Fable agents at once, the most one account ran without a throttle in four months of Claude Code transcripts. Sonnet and Haiku take Opus's 19, because Anthropic gives each model its own bucket of the same size. Other plans start from the same numbers.
 
-An agent counts from its request until Claude ends its turn, so also while it runs a tool. Then it leaves its place to another agent, and counts again at its next message. An agent you stop in the middle of a turn counts for 5 minutes after its last request.
+An agent counts from its request until Claude ends its turn, so also while it runs a tool. Then it leaves its place to another agent, and counts again at its next message. An agent you stop in the middle of a turn counts for 5 minutes after its last request. A request that offers no tools, such as a mod's question to a model, is no agent's turn: it goes to its agent's account and takes no place.
 
 A new subagent goes only to an account under its limit for the subagent's model. When every account is at its limit, oneclaude answers the subagent with a rate-limit error:
 

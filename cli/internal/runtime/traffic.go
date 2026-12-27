@@ -31,9 +31,12 @@ const (
 	headerPrefer  = "X-Oneclaude-Prefer"
 	headerGroup   = "X-Oneclaude-Group"
 	headerPrompts = "X-Oneclaude-Prompts"
+	// headerQuestion marks a request that offers no tools: one question
+	// outside its agent's conversation, such as a mod's model.complete.
+	headerQuestion = "X-Oneclaude-Question"
 )
 
-var bridgeHeaders = []string{headerKey, headerFamily, headerCached, headerPrefer, headerGroup, headerPrompts}
+var bridgeHeaders = []string{headerKey, headerFamily, headerCached, headerPrefer, headerGroup, headerPrompts, headerQuestion}
 
 const (
 	claudeProvider = "claude"
@@ -62,7 +65,9 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 	family := model.FamilyOf(modelID)
 	key := id.Key()
 
-	if id.Subagent() && s.LimitsOn {
+	// A question goes to its agent's account, and never starts or ends a turn.
+	question := asksOnly(req.Body)
+	if id.Subagent() && s.LimitsOn && !question {
 		if _, bound := p.agents.Bound(key, now, s.AffinityTTL); !bound && !p.agents.RecentlyFailed(key, now) {
 			if full, limit := p.poolFull(s, family, now); full {
 				return okEnvelope(p.refuse(s, family, limit, now))
@@ -91,11 +96,16 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 		}
 		responses, answers = out.responses, c
 	}
-	p.expectResponse(req.RequestID, key, responses, answers, now)
 	sent := body
 	if sent == nil {
 		sent = req.Body
 	}
+	turn := key
+	if question {
+		turn = ""
+		headers.Set(headerQuestion, "1")
+	}
+	p.expectResponse(req.RequestID, turn, responses, answers, now)
 	prompts, marked := prefixesOf(sent)
 	own, _ := p.agents.Bound(key, now, s.AffinityTTL)
 	if cached := p.caches.Holder(prompts, own, now, s.AffinityTTL); cached != "" {
@@ -111,7 +121,7 @@ func (p *Plugin) interceptBefore(payload []byte) ([]byte, error) {
 		headers.Set(headerPrompts, strings.Join(marked, " "))
 	}
 
-	p.await(req, request{id: id, key: key, cacheKey: cacheKey, family: family, at: now})
+	p.await(req, request{id: id, key: turn, cacheKey: cacheKey, family: family, at: now})
 	headers.Set(headerFamily, string(family))
 	if key != "" {
 		headers.Set(headerKey, key)
@@ -258,7 +268,9 @@ func (p *Plugin) pick(req SchedulerPickRequest) SchedulerPickResponse {
 	case cached != account && takes(cands, cached, now, s):
 		account, bound = cached, false
 	}
-	p.agents.Start(key, account, family, now)
+	if headers.Get(headerQuestion) == "" {
+		p.agents.Start(key, account, family, now)
+	}
 	if group := headers.Get(headerGroup); group != "" && (!bound || prefer == "" || account == prefer) {
 		p.caches.Hold(account, now, group)
 	}
@@ -266,6 +278,16 @@ func (p *Plugin) pick(req SchedulerPickRequest) SchedulerPickResponse {
 	p.caches.Forget(now, s.AffinityTTL, cachesKept)
 	p.host.spawn(func() { p.changed(false) })
 	return SchedulerPickResponse{AuthID: account, Handled: true}
+}
+
+// asksOnly reports whether a request offers no tools, so it asks one question
+// and runs no agent's turn: every turn of an agent offers its tools.
+func asksOnly(body []byte) bool {
+	var req struct {
+		Tools    []json.RawMessage `json:"tools"`
+		Messages []json.RawMessage `json:"messages"`
+	}
+	return json.Unmarshal(body, &req) == nil && len(req.Messages) > 0 && len(req.Tools) == 0
 }
 
 // place picks a new agent's account: the first of prefer that takes agents

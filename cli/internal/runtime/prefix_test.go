@@ -22,9 +22,9 @@ func sendPrompt(t *testing.T, p *Plugin, rid, session, body string, accounts []s
 }
 
 const (
-	parentTurn = `{"system":[{"type":"text","text":"Claude Code"}],"messages":[{"role":"user","content":[{"type":"text","text":"read the plan","cache_control":{"type":"ephemeral"}}]}]}`
-	forkedTurn = `{"system":[{"type":"text","text":"Claude Code"}],"messages":[{"role":"user","content":[{"type":"text","text":"read the plan"}]},{"role":"assistant","content":"It says ship."},{"role":"user","content":[{"type":"text","text":"then ship","cache_control":{"type":"ephemeral"}}]}]}`
-	otherTurn  = `{"system":[{"type":"text","text":"Claude Code"}],"messages":[{"role":"user","content":[{"type":"text","text":"fix the tests","cache_control":{"type":"ephemeral"}}]}]}`
+	parentTurn = `{"tools":[{"name":"Bash"}],"system":[{"type":"text","text":"Claude Code"}],"messages":[{"role":"user","content":[{"type":"text","text":"read the plan","cache_control":{"type":"ephemeral"}}]}]}`
+	forkedTurn = `{"tools":[{"name":"Bash"}],"system":[{"type":"text","text":"Claude Code"}],"messages":[{"role":"user","content":[{"type":"text","text":"read the plan"}]},{"role":"assistant","content":"It says ship."},{"role":"user","content":[{"type":"text","text":"then ship","cache_control":{"type":"ephemeral"}}]}]}`
+	otherTurn  = `{"tools":[{"name":"Bash"}],"system":[{"type":"text","text":"Claude Code"}],"messages":[{"role":"user","content":[{"type":"text","text":"fix the tests","cache_control":{"type":"ephemeral"}}]}]}`
 )
 
 func TestAForkGoesToTheAccountThatCachedItsConversation(t *testing.T) {
@@ -44,7 +44,7 @@ func TestAConversationThatSharesOnlyTheSystemPromptGoesWhereTheSharesSay(t *test
 	sendPrompt(t, p, "r0", "s0", otherTurn, []string{"roomy"}, weekly(0.1, 6*24*time.Hour))
 	sendPrompt(t, p, "r1", "parent", parentTurn, []string{"busy"}, weekly(0.7, 6*24*time.Hour))
 
-	fresh := `{"system":[{"type":"text","text":"Claude Code"}],"messages":[{"role":"user","content":"write the docs"}]}`
+	fresh := `{"tools":[{"name":"Bash"}],"system":[{"type":"text","text":"Claude Code"}],"messages":[{"role":"user","content":"write the docs"}]}`
 	if got := sendPrompt(t, p, "r2", "new", fresh, []string{"roomy", "busy"}, nil); got != "roomy" {
 		t.Fatalf("a new conversation went to %s, want roomy, the account with the most quota left", got)
 	}
@@ -53,7 +53,7 @@ func TestAConversationThatSharesOnlyTheSystemPromptGoesWhereTheSharesSay(t *test
 // turn is a request whose messages are text blocks, with the cache marked
 // after the shared view and at the newest block, as totalrecall sends it.
 func turn(view string, steps ...string) string {
-	body := `{"system":"Claude Code","messages":[{"role":"user","content":[{"type":"text","text":"` + view + `","cache_control":{"type":"ephemeral"}}`
+	body := `{"tools":[{"name":"Bash"}],"system":"Claude Code","messages":[{"role":"user","content":[{"type":"text","text":"` + view + `","cache_control":{"type":"ephemeral"}}`
 	for i, step := range steps {
 		body += `,{"type":"text","text":"` + step + `"`
 		if i == len(steps)-1 {
@@ -117,7 +117,7 @@ func BenchmarkPrefixesOfALongConversation(b *testing.B) {
 	for i := 0; i < 400; i++ {
 		messages = append(messages, `{"role":"user","content":[{"type":"text","text":"`+strings.Repeat("a", 1000)+`"}]}`)
 	}
-	body := []byte(`{"system":"Claude Code","messages":[` + strings.Join(messages, ",") + `]}`)
+	body := []byte(`{"tools":[{"name":"Bash"}],"system":"Claude Code","messages":[` + strings.Join(messages, ",") + `]}`)
 	b.SetBytes(int64(len(body)))
 	for b.Loop() {
 		prefixesOf(body)
@@ -127,7 +127,7 @@ func BenchmarkPrefixesOfALongConversation(b *testing.B) {
 func TestAPromptIsTheSameWhereverClaudeCodeMarksItsCache(t *testing.T) {
 	t.Parallel()
 	marked, _ := prefixesOf([]byte(parentTurn))
-	moved, _ := prefixesOf([]byte(`{"system":[{"type":"text","text":"Claude Code"}],"messages":[{"role":"user","content":[{"type":"text","text":"read the plan"}]}]}`))
+	moved, _ := prefixesOf([]byte(`{"tools":[{"name":"Bash"}],"system":[{"type":"text","text":"Claude Code"}],"messages":[{"role":"user","content":[{"type":"text","text":"read the plan"}]}]}`))
 	if len(marked) != 1 || len(moved) != 1 || marked[0] != moved[0] {
 		t.Fatal("a block read differently once its cache mark moved")
 	}

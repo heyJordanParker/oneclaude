@@ -135,7 +135,7 @@ func startDevServers() error {
 
 func devSend(t *testing.T, session, agent, model, prompt string) *http.Response {
 	t.Helper()
-	body := fmt.Sprintf(`{"model":%q,"max_tokens":20,"stream":true,"messages":[{"role":"user","content":%q}]}`, model, prompt)
+	body := fmt.Sprintf(`{"model":%q,"max_tokens":20,"stream":true,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":%q}]}`, model, prompt)
 	req, _ := http.NewRequest(http.MethodPost, devProxy+"/v1/messages", strings.NewReader(body))
 	req.Header.Set("x-api-key", "dev-client")
 	req.Header.Set("content-type", "application/json")
@@ -209,7 +209,7 @@ func served(t *testing.T) map[string]int {
 func devServedBy(t *testing.T, session, messages string) string {
 	t.Helper()
 	before := served(t)
-	body := `{"model":"claude-opus-5-5","max_tokens":20,"stream":true,"messages":` + messages + `}`
+	body := `{"model":"claude-opus-5-5","max_tokens":20,"stream":true,"tools":[{"name":"Bash"}],"messages":` + messages + `}`
 	req, _ := http.NewRequest(http.MethodPost, devProxy+"/v1/messages", strings.NewReader(body))
 	req.Header.Set("x-api-key", "dev-client")
 	req.Header.Set("content-type", "application/json")
@@ -383,7 +383,7 @@ func TestDevProxyAFilterRewritesAWholeResponseAndAnswersARequestItself(t *testin
 	devRecord(t, session, map[string]any{"name": "dev", "url": filter.URL, "responses": true})
 
 	send := func(prompt string) (int, string) {
-		body := fmt.Sprintf(`{"model":"claude-opus-5-5","max_tokens":20,"messages":[{"role":"user","content":%q}]}`, prompt)
+		body := fmt.Sprintf(`{"model":"claude-opus-5-5","max_tokens":20,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":%q}]}`, prompt)
 		req, _ := http.NewRequest(http.MethodPost, devProxy+"/v1/messages", strings.NewReader(body))
 		req.Header.Set("x-api-key", "dev-client")
 		req.Header.Set("content-type", "application/json")
