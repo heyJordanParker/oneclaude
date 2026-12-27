@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'land/**', 'release-*']
+    branches: [main, 'th_*']
 
 permissions:
   contents: read
