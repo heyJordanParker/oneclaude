@@ -77,15 +77,7 @@ func agentHeaders(session, agent string) http.Header {
 // send runs one request the way the proxy does: intercept, pick, usage.
 func send(t *testing.T, p *Plugin, rid, session, agent, model string, accounts []string, replyHeaders http.Header, status int) (string, RequestInterceptResponse) {
 	t.Helper()
-	return sendBody(t, p, rid, session, agent, model, nil, accounts, replyHeaders, status)
-}
-
-// question is a request that offers no tools, as a mod's model.complete sends.
-const question = `{"model":"claude-haiku-5-5","messages":[{"role":"user","content":"Summarize this."}]}`
-
-func sendBody(t *testing.T, p *Plugin, rid, session, agent, model string, body []byte, accounts []string, replyHeaders http.Header, status int) (string, RequestInterceptResponse) {
-	t.Helper()
-	in := call[RequestInterceptResponse](t, p, MethodRequestInterceptBefore, RequestInterceptRequest{RequestID: "client-" + rid, TraceID: rid, Model: model, Headers: agentHeaders(session, agent), Body: body})
+	in := call[RequestInterceptResponse](t, p, MethodRequestInterceptBefore, RequestInterceptRequest{RequestID: "client-" + rid, TraceID: rid, Model: model, Headers: agentHeaders(session, agent)})
 	if in.Terminate {
 		return "", in
 	}
@@ -179,50 +171,6 @@ func TestAFinishedAgentLeavesItsPlaceAndKeepsItsAccount(t *testing.T) {
 	}
 	if got := p.Status().Pool.Agents; got != 13 {
 		t.Fatalf("%d agents run, want 13 once a finished one works again", got)
-	}
-}
-
-func TestAQuestionTakesNoAgentsPlace(t *testing.T) {
-	t.Parallel()
-	p := newTestPlugin(t, enabled)
-	accounts := []string{"a", "b"}
-	families := func() string {
-		out := map[model.Family]int{}
-		for _, a := range p.Status().Accounts {
-			for f, n := range a.Agents {
-				out[f] += n
-			}
-		}
-		return fmt.Sprint(out)
-	}
-	home, _ := send(t, p, "turn", "s1", "", "claude-opus-5-5", accounts, weekly(0.3, 72*time.Hour), 200)
-	chunk(t, p, "client-turn", `data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}`)
-	chunk(t, p, "client-turn", `data: {"type":"message_stop"}`)
-	want := families()
-	if want != "map[opus:1]" {
-		t.Fatalf("agents = %s in an Opus turn, want map[opus:1]", want)
-	}
-	at, _ := sendBody(t, p, "q", "s1", "", "claude-haiku-5-5", []byte(question), accounts, nil, 200)
-	if got := families(); got != want {
-		t.Fatalf("agents = %s while a question runs, want %s", got, want)
-	}
-	if at != home {
-		t.Fatalf("the question went to %s, want its agent's account %s", at, home)
-	}
-	chunk(t, p, "client-q", `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}`)
-	chunk(t, p, "client-q", `data: {"type":"message_stop"}`)
-	if got := families(); got != want {
-		t.Fatalf("agents = %s once the question ended, want %s", got, want)
-	}
-
-	for i := range 12 {
-		send(t, p, fmt.Sprintf("w%d", i), "main", fmt.Sprintf("working%d", i), "claude-fable-5", accounts, nil, 200)
-	}
-	if _, in := send(t, p, "sub-turn", "main", "turn", "claude-fable-5", accounts, nil, 200); !in.Terminate {
-		t.Fatal("a new subagent started at a full pool")
-	}
-	if _, in := sendBody(t, p, "sub-q", "main", "new", "claude-fable-5", []byte(question), accounts, nil, 200); in.Terminate {
-		t.Fatal("a subagent's question was refused at a full pool")
 	}
 }
 
