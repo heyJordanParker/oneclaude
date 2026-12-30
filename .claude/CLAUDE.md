@@ -42,3 +42,27 @@ oneclaude uses every Claude subscription account a person has together: a CLIPro
 ### Run a plugin build on the dev proxy before the live one
 
 ### Change the page in `docs/` that describes a change in the same commit
+
+# Validation round
+
+### Release only after the round below passes, a bug fix included
+Every agent of the Architect runs through the live proxy, and nobody else uses oneclaude, so the round proves that the plugin loads and routes, and takes minutes.
+
+1. On `main` as it stands, before `cmod publish .`:
+
+   ```bash
+   make -C cli -j2 check
+   cmod publish --dry-run .
+   ```
+
+   The `DevProxy` tests load the built plugin into a real proxy and route requests through it, and the dry run builds the program for every machine.
+2. IF the release changes the dashboard: prove it on the dev proxy's panel with /test-website.
+3. After `cmod publish .`, on the Mac and on devbox:
+
+   ```bash
+   cmod update oneclaude && oneclaude --version
+   ssh -o BatchMode=yes devbox 'cmod update oneclaude && oneclaude --version'
+   ssh -o BatchMode=yes devbox 'tail -n 40 /root/.cli-proxy-api/logs/main.log'
+   ```
+
+   Both print the new version, and the log shows requests answered after the update with no plugin error. When it shows an error, publish the previous version's code again under a new number.
